@@ -22,7 +22,7 @@ jobs:
         with:
           channel: stable
       - run: flutter pub get
-      - run: flutter build web
+      - run: flutter build web --base-href "/MtAlchemy360/"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
