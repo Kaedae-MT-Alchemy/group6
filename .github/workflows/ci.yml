@@ -1,4 +1,4 @@
-﻿name: Flutter CI
+name: Flutter CI
 
 on:
   push:
@@ -19,3 +19,5 @@ jobs:
         run: flutter analyze
       - name: Run tests
         run: flutter test
+      - name: Verify web build
+        run: flutter build web --base-href "/MtAlchemy360/"

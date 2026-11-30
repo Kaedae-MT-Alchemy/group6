@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -145,6 +145,9 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                           label: 'Continue course',
                           icon: Icons.play_circle_rounded,
                           onPressed: () {
+                            ref
+                                .read(activeCourseIdProvider.notifier)
+                                .select(c.id);
                             Navigator.pushNamed(context, '/player');
                           },
                         )
@@ -152,14 +155,28 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                         PrimaryButton(
                           label: 'Enrol now',
                           icon: Icons.school_rounded,
-                          onPressed: () {
-                            ref.read(enrolmentProvider.notifier).enrol(c.id);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                  content:
-                                      Text('Enrolled in ${c.title}')),
+                          onPressed: () async {
+                            final res = await ref
+                                .read(enrolmentProvider.notifier)
+                                .enrol(c.id);
+                            if (!context.mounted) return;
+                            res.when(
+                              success: (_) {
+                                ref
+                                    .read(activeCourseIdProvider.notifier)
+                                    .select(c.id);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                      content: Text('Enrolled in ${c.title}')),
+                                );
+                                Navigator.pushNamed(context, '/player');
+                              },
+                              failure: (f) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(f.message)),
+                                );
+                              },
                             );
-                            Navigator.pushNamed(context, '/player');
                           },
                         ),
                         const SizedBox(height: 12),

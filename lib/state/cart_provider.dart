@@ -131,6 +131,8 @@ class CartNotifier extends Notifier<CartState> {
       }
     }
 
+    final idempotencyKey =
+        'chk-${DateTime.now().microsecondsSinceEpoch}-${state.cartCount}';
     final result = await ref.read(orderRepositoryProvider).createOrder(
           lines: state.lines,
           customerName: customerName,
@@ -141,6 +143,7 @@ class CartNotifier extends Notifier<CartState> {
           tax: tax,
           discount: discount,
           total: total,
+          idempotencyKey: idempotencyKey,
         );
     if (result is Success<Order>) {
       await clear();

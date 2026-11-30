@@ -1,31 +1,112 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../state/app_state.dart';
+import '../../config/app_config.dart';
+import '../../core/backend.dart';
+import '../../data/models.dart';
+import '../../state/learning_providers.dart';
+import '../../state/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
-class ConfirmationScreen extends StatelessWidget {
+class ConfirmationScreen extends ConsumerStatefulWidget {
   const ConfirmationScreen({super.key});
+
+  @override
+  ConsumerState<ConfirmationScreen> createState() => _ConfirmationScreenState();
+}
+
+class _ConfirmationScreenState extends ConsumerState<ConfirmationScreen> {
+  Order? _updatedOrder;
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _sandboxPay(Order order, String outcome) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final res = await ref
+        .read(orderRepositoryProvider)
+        .recordSandboxPayment(order.id, outcome: outcome);
+    if (!mounted) return;
+    res.when(
+      success: (updated) {
+        setState(() {
+          _busy = false;
+          _updatedOrder = updated;
+        });
+        ref.read(ordersProvider.notifier).refresh();
+        ref.read(libraryProvider.notifier).refresh();
+      },
+      failure: (f) {
+        setState(() {
+          _busy = false;
+          _error = f.message;
+        });
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final args = ModalRoute.of(context)?.settings.arguments;
-    final total = args is double ? args : AppState.instance.total;
-    final state = AppState.instance;
-    final order = state.orders.isNotEmpty
-        ? state.orders.first
-        : <String, dynamic>{
-            'id': '#MA1000',
-            'date': '12 Oct 2026',
-            'amount': 'RM0.00',
-            'status': 'Paid',
-            'type': 'digital',
-            'items': '',
-          };
-    final type = '${order['type'] ?? 'digital'}';
-    final hasPhysical = type == 'physical' || type == 'mixed';
-    final hasDigital = type == 'digital' || type == 'mixed';
+    final ordersState = ref.watch(ordersProvider);
+    final Order? order = _updatedOrder ??
+        (args is Order
+            ? args
+            : (ordersState.orders.isNotEmpty ? ordersState.orders.first : null));
+
+    if (order == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 70, horizontal: 20),
+        child: EmptyState(
+          icon: Icons.receipt_long_outlined,
+          title: 'No order selected',
+          message: Backend.isConfigured
+              ? 'View your recent orders or browse the store.'
+              : 'Checkout and order confirmation require a configured backend.',
+          action: PrimaryButton(
+            label: 'Go to store',
+            onPressed: () => Navigator.pushNamed(context, '/store'),
+          ),
+        ),
+      );
+    }
+
+    final isPaid = order.status == OrderStatus.paid ||
+        order.status == OrderStatus.fulfilled;
+    final isFailed = order.status == OrderStatus.failed ||
+        order.status == OrderStatus.cancelled;
+    final isPending = order.status == OrderStatus.pending;
+    final hasPhysical =
+        order.type == 'physical' || order.type == 'mixed' || order.lines.any((l) => !l.digital);
+    final hasDigital =
+        order.type == 'digital' || order.type == 'mixed' || order.lines.any((l) => l.digital);
+
+    final Color badgeColor = isPaid
+        ? AppColors.success
+        : isFailed
+            ? AppColors.danger
+            : AppColors.warning;
+    final IconData badgeIcon = isPaid
+        ? Icons.check_rounded
+        : isFailed
+            ? Icons.close_rounded
+            : Icons.hourglass_top_rounded;
+
+    final String heading = isPaid
+        ? 'Thank you for your order.'
+        : isFailed
+            ? 'Payment did not complete.'
+            : 'Order created — awaiting payment.';
+
+    final String subheading = isPaid
+        ? 'Payment confirmed. Digital downloads are unlocked in your library.'
+        : isFailed
+            ? 'No charge was captured. You can review your orders or try again.'
+            : 'Order ${order.displayId} is recorded in pending state until payment is confirmed.';
 
     return Padding(
       padding: const EdgeInsets.all(20),
@@ -40,7 +121,7 @@ class ConfirmationScreen extends StatelessWidget {
               border: Border.all(color: AppColors.border),
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.success.withValues(alpha: .12),
+                  color: badgeColor.withValues(alpha: .12),
                   blurRadius: 46,
                   offset: const Offset(0, 18),
                 ),
@@ -56,11 +137,10 @@ class ConfirmationScreen extends StatelessWidget {
                       height: 72,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: AppColors.success.withValues(alpha: .15),
+                        color: badgeColor.withValues(alpha: .15),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.check_rounded,
-                          size: 40, color: AppColors.success),
+                      child: Icon(badgeIcon, size: 40, color: badgeColor),
                     ).animate().scale(
                         begin: const Offset(.6, .6),
                         end: const Offset(1, 1),
@@ -71,15 +151,14 @@ class ConfirmationScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Thank you for your order.',
-                              style: TextStyle(
+                          Text(heading,
+                              style: const TextStyle(
                                   fontSize: 27, fontWeight: FontWeight.w800)),
                           const SizedBox(height: 6),
                           Text(
-                            'Payment successful — a confirmation has been sent to your email.',
-                            style: TextStyle(
-                                height: 1.55,
-                                color: AppColors.muted.withValues(alpha: 1)),
+                            subheading,
+                            style: const TextStyle(
+                                height: 1.55, color: AppColors.muted),
                           ),
                         ],
                       ),
@@ -87,30 +166,84 @@ class ConfirmationScreen extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 28),
-                ResponsiveBuilder(
-                  builder: (context, type) {
-                    final details = Wrap(
-                      spacing: 18,
-                      runSpacing: 18,
-                      children: [
-                        _Info(label: 'Order number', value: '${order['id']}'),
-                        _Info(label: 'Amount paid', value: 'RM$total'),
-                        _Info(
-                            label: 'Payment status',
-                            value: '${order['status']}'),
-                        _Info(label: 'Date', value: '${order['date']}'),
-                      ],
-                    );
-                    if (type == ScreenType.mobile) {
-                      return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            details,
-                          ]);
-                    }
-                    return details;
-                  },
+                Wrap(
+                  spacing: 18,
+                  runSpacing: 18,
+                  children: [
+                    _Info(label: 'Order number', value: order.displayId),
+                    _Info(label: 'Amount', value: order.amountLabel),
+                    _Info(
+                        label: 'Status',
+                        value: OrderStatus.label(order.status)),
+                    if (order.date.isNotEmpty)
+                      _Info(label: 'Date', value: order.date),
+                  ],
                 ),
+                if (isPending &&
+                    AppConfig.paymentSandbox &&
+                    !AppConfig.isProduction &&
+                    Backend.isConfigured) ...[
+                  const SizedBox(height: 22),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: AppColors.softYellow.withValues(alpha: .22),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.softYellow),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Sandbox payment verification',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14,
+                              color: AppColors.ink),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Live payments complete via signed gateway webhook. In sandbox mode you can simulate a paid or failed outcome on the server.',
+                          style: TextStyle(
+                              fontSize: 13, height: 1.5, color: AppColors.ink),
+                        ),
+                        if (_error != null) ...[
+                          const SizedBox(height: 10),
+                          Text(_error!,
+                              style: const TextStyle(
+                                  color: AppColors.danger,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13)),
+                        ],
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            PrimaryButton(
+                              label: _busy
+                                  ? 'Processing…'
+                                  : 'Complete sandbox payment',
+                              icon: Icons.verified_rounded,
+                              compact: true,
+                              onPressed: _busy
+                                  ? () {}
+                                  : () => _sandboxPay(order, OrderStatus.paid),
+                            ),
+                            GhostButton(
+                              label: 'Simulate failed payment',
+                              compact: true,
+                              onPressed: _busy
+                                  ? () {}
+                                  : () => _sandboxPay(order, OrderStatus.failed),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 24),
                 Container(
                   width: double.infinity,
@@ -127,10 +260,35 @@ class ConfirmationScreen extends StatelessWidget {
                           style: TextStyle(
                               fontWeight: FontWeight.w800, fontSize: 15)),
                       const SizedBox(height: 10),
-                      Text(
-                        '${order['items']}',
-                        style: const TextStyle(height: 1.6, fontSize: 14.5),
-                      ),
+                      if (order.lines.isNotEmpty)
+                        for (final l in order.lines)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Row(
+                              children: [
+                                Icon(
+                                    l.digital
+                                        ? Icons.download_rounded
+                                        : Icons.inventory_2_outlined,
+                                    size: 16,
+                                    color: AppColors.indigo),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                    child: Text('${l.name} ×${l.qty}',
+                                        style: const TextStyle(fontSize: 14))),
+                                Text(
+                                    'RM${(l.price * l.qty).toStringAsFixed(2)}',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13.5)),
+                              ],
+                            ),
+                          )
+                      else
+                        Text(
+                          order.items.isNotEmpty ? order.items : 'Order items',
+                          style: const TextStyle(height: 1.6, fontSize: 14.5),
+                        ),
                       if (hasPhysical) ...[
                         const SizedBox(height: 14),
                         const Row(
@@ -140,7 +298,7 @@ class ConfirmationScreen extends StatelessWidget {
                             SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                'Shipping information: tracking number will be emailed once the order is dispatched.',
+                                'Shipping information: tracking details are updated once the order is fulfilled.',
                                 style: TextStyle(fontSize: 13.5),
                               ),
                             ),
@@ -151,54 +309,26 @@ class ConfirmationScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 26),
-                ResponsiveBuilder(
-                  builder: (context, type) {
-                    final actions = Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        if (hasDigital)
-                          PrimaryButton(
-                            label: 'Open digital library',
-                            icon: Icons.download_rounded,
-                            onPressed: () => Navigator.pushNamed(
-                                context, '/digital-library'),
-                          ),
-                        GhostButton(
-                          label: 'View my orders',
-                          onPressed: () =>
-                              Navigator.pushNamed(context, '/orders'),
-                        ),
-                        GhostButton(
-                          label: 'Continue shopping',
-                          onPressed: () =>
-                              Navigator.pushNamed(context, '/store'),
-                        ),
-                      ],
-                    );
-                    if (type == ScreenType.mobile) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (hasDigital)
-                            PrimaryButton(
-                              label: 'Open digital library',
-                              icon: Icons.download_rounded,
-                              wide: true,
-                              onPressed: () => Navigator.pushNamed(
-                                  context, '/digital-library'),
-                            ),
-                          if (hasDigital) const SizedBox(height: 12),
-                          GhostButton(
-                            label: 'View my orders',
-                            onPressed: () =>
-                                Navigator.pushNamed(context, '/orders'),
-                          ),
-                        ],
-                      );
-                    }
-                    return actions;
-                  },
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    if (hasDigital && isPaid)
+                      PrimaryButton(
+                        label: 'Open digital library',
+                        icon: Icons.download_rounded,
+                        onPressed: () =>
+                            Navigator.pushNamed(context, '/digital-library'),
+                      ),
+                    GhostButton(
+                      label: 'View my orders',
+                      onPressed: () => Navigator.pushNamed(context, '/orders'),
+                    ),
+                    GhostButton(
+                      label: 'Continue shopping',
+                      onPressed: () => Navigator.pushNamed(context, '/store'),
+                    ),
+                  ],
                 ),
               ],
             ),

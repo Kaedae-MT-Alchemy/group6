@@ -1,42 +1,81 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/app_config.dart';
 import '../core/result.dart';
+import '../data/brand_data.dart';
 import '../data/models.dart';
 import '../repositories/learning_repository.dart';
 import 'providers.dart';
 
-/// Enrolment + progress for the signed-in learner (or demo fallback).
+/// Currently selected course ID across Learner Dashboard, Player, Quiz & Certificate.
+class ActiveCourseNotifier extends Notifier<String> {
+  @override
+  String build() => Content.courses.first.id;
+
+  void select(String courseId) {
+    if (courseId.isNotEmpty) state = courseId;
+  }
+}
+
+final activeCourseIdProvider =
+    NotifierProvider<ActiveCourseNotifier, String>(ActiveCourseNotifier.new);
+
+/// Enrolment + progress + completed lessons for the signed-in learner.
 class EnrolmentState {
   final Map<String, double> progressByCourse;
+  final Map<String, Set<String>> completedLessonsByCourse;
   final Set<String> enrolled;
   final bool loaded;
   final bool demo;
+  final String? error;
 
   const EnrolmentState({
     this.progressByCourse = const {},
+    this.completedLessonsByCourse = const {},
     this.enrolled = const {},
     this.loaded = false,
     this.demo = false,
+    this.error,
   });
 
   bool isEnrolled(String id) => enrolled.contains(id);
   double progressOf(String id) => progressByCourse[id] ?? 0;
+  Set<String> completedLessonsOf(String id) =>
+      completedLessonsByCourse[id] ?? const {};
+  int get totalCompletedLessons => completedLessonsByCourse.values
+      .fold(0, (sum, set) => sum + set.length);
+  int get completedCoursesCount =>
+      progressByCourse.values.where((p) => p >= 0.99).length;
 }
 
 class EnrolmentNotifier extends Notifier<EnrolmentState> {
   @override
   EnrolmentState build() {
+    ref.watch(currentUserProvider);
     Future.microtask(_load);
     return const EnrolmentState();
   }
 
+  Future<void> refresh() => _load();
+
   Future<void> _load() async {
     final configured = ref.read(backendConfiguredProvider);
     if (!configured) {
-      // Demo enrolments clearly labelled — not real entitlements.
+      if (AppConfig.isProduction) {
+        state = const EnrolmentState(
+          loaded: true,
+          demo: false,
+          error: 'Backend configuration is missing.',
+        );
+        return;
+      }
+      // Non-production preview fallback clearly flagged as demo.
       state = const EnrolmentState(
         enrolled: {'eq-101'},
         progressByCourse: {'eq-101': 0.65},
+        completedLessonsByCourse: {
+          'eq-101': {'l1', 'l2'}
+        },
         loaded: true,
         demo: true,
       );
@@ -47,22 +86,28 @@ class EnrolmentNotifier extends Notifier<EnrolmentState> {
     if (rows == null) {
       state = EnrolmentState(
         progressByCourse: state.progressByCourse,
+        completedLessonsByCourse: state.completedLessonsByCourse,
         enrolled: state.enrolled,
         loaded: true,
-        demo: state.demo,
+        demo: false,
+        error: result.failureOrNull?.message,
       );
       return;
     }
     final enrolled = <String>{};
     final progress = <String, double>{};
+    final completed = <String, Set<String>>{};
     for (final r in rows) {
       final id = '${r['course_id']}';
       enrolled.add(id);
       progress[id] = ((r['progress'] as num?)?.toDouble() ?? 0).clamp(0, 1);
+      final rawLessons = (r['completed_lessons'] as List?) ?? const [];
+      completed[id] = {for (final l in rawLessons) '$l'};
     }
     state = EnrolmentState(
       enrolled: enrolled,
       progressByCourse: progress,
+      completedLessonsByCourse: completed,
       loaded: true,
       demo: false,
     );
@@ -78,6 +123,26 @@ class EnrolmentNotifier extends Notifier<EnrolmentState> {
 
   Future<Result<double>> completeLesson(
       String courseId, String lessonId) async {
+    if (!ref.read(backendConfiguredProvider)) {
+      if (AppConfig.isProduction) {
+        return const Failure(AppFailure.unconfigured());
+      }
+      final existing = Set<String>.from(state.completedLessonsOf(courseId))
+        ..add(lessonId);
+      final nextProgress = (existing.length / 5).clamp(0.0, 1.0);
+      state = EnrolmentState(
+        enrolled: Set<String>.from(state.enrolled)..add(courseId),
+        progressByCourse: Map<String, double>.from(state.progressByCourse)
+          ..[courseId] = nextProgress,
+        completedLessonsByCourse:
+            Map<String, Set<String>>.from(state.completedLessonsByCourse)
+              ..[courseId] = existing,
+        loaded: true,
+        demo: true,
+      );
+      return Success(nextProgress);
+    }
+
     final result = await ref
         .read(progressRepositoryProvider)
         .completeLesson(courseId: courseId, lessonId: lessonId);
@@ -86,11 +151,16 @@ class EnrolmentNotifier extends Notifier<EnrolmentState> {
       final enrolled = Set<String>.from(state.enrolled)..add(courseId);
       final progress = Map<String, double>.from(state.progressByCourse)
         ..[courseId] = p;
+      final lessons =
+          Map<String, Set<String>>.from(state.completedLessonsByCourse);
+      lessons[courseId] = Set<String>.from(lessons[courseId] ?? const {})
+        ..add(lessonId);
       state = EnrolmentState(
         enrolled: enrolled,
         progressByCourse: progress,
+        completedLessonsByCourse: lessons,
         loaded: true,
-        demo: state.demo,
+        demo: false,
       );
     }
     return result;
@@ -100,18 +170,25 @@ class EnrolmentNotifier extends Notifier<EnrolmentState> {
 final enrolmentProvider =
     NotifierProvider<EnrolmentNotifier, EnrolmentState>(EnrolmentNotifier.new);
 
-/// Orders for the signed-in user (empty + demo flag when unconfigured).
+/// Orders for the signed-in user.
 class OrdersState {
   final List<Order> orders;
   final bool loaded;
   final bool demo;
+  final String? error;
 
-  const OrdersState({this.orders = const [], this.loaded = false, this.demo = false});
+  const OrdersState({
+    this.orders = const [],
+    this.loaded = false,
+    this.demo = false,
+    this.error,
+  });
 }
 
 class OrdersNotifier extends Notifier<OrdersState> {
   @override
   OrdersState build() {
+    ref.watch(currentUserProvider);
     Future.microtask(refresh);
     return const OrdersState();
   }
@@ -119,15 +196,15 @@ class OrdersNotifier extends Notifier<OrdersState> {
   Future<void> refresh() async {
     final configured = ref.read(backendConfiguredProvider);
     if (!configured) {
-      state = const OrdersState(loaded: true, demo: true);
+      state = OrdersState(loaded: true, demo: !AppConfig.isProduction);
       return;
     }
     final result = await ref.read(orderRepositoryProvider).myOrders();
-    final list = result.dataOrNull;
     state = OrdersState(
-      orders: list ?? const [],
+      orders: result.dataOrNull ?? const [],
       loaded: true,
       demo: false,
+      error: result.failureOrNull?.message,
     );
   }
 }
@@ -140,20 +217,27 @@ class LibraryState {
   final List<Map<String, dynamic>> items;
   final bool loaded;
   final bool demo;
+  final String? error;
 
-  const LibraryState({this.items = const [], this.loaded = false, this.demo = false});
+  const LibraryState({
+    this.items = const [],
+    this.loaded = false,
+    this.demo = false,
+    this.error,
+  });
 }
 
 class LibraryNotifier extends Notifier<LibraryState> {
   @override
   LibraryState build() {
+    ref.watch(currentUserProvider);
     Future.microtask(refresh);
     return const LibraryState();
   }
 
   Future<void> refresh() async {
     if (!ref.read(backendConfiguredProvider)) {
-      state = const LibraryState(loaded: true, demo: true);
+      state = LibraryState(loaded: true, demo: !AppConfig.isProduction);
       return;
     }
     final result =
@@ -162,6 +246,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
       items: result.dataOrNull ?? const [],
       loaded: true,
       demo: false,
+      error: result.failureOrNull?.message,
     );
   }
 
@@ -222,6 +307,14 @@ class QuizNotifier extends Notifier<QuizSession> {
   Future<void> load(String courseId) async {
     state = QuizSession(courseId: courseId, loading: true);
     final configured = ref.read(backendConfiguredProvider);
+    if (!configured && AppConfig.isProduction) {
+      state = QuizSession(
+        courseId: courseId,
+        error: 'Assessments require a configured backend.',
+        loading: false,
+      );
+      return;
+    }
     final repo = ref.read(quizRepositoryProvider);
     final result = await repo.loadQuestions(courseId,
         includeAnswers: !configured);
@@ -282,14 +375,11 @@ class QuizNotifier extends Notifier<QuizSession> {
     if (state.demoGrading) {
       final attempt = repo.gradeLocally(
         courseId: state.courseId,
-        answers: [
-          for (final a in state.answers) a ?? -1,
-        ],
+        answers: answers,
         questionsWithAnswers: state.questions,
       );
       state = _copy(submitted: true, attempt: attempt);
       if (attempt.passed) {
-        // Demo path: mark progress locally via enrolment provider.
         await ref
             .read(enrolmentProvider.notifier)
             .completeLesson(state.courseId, 'quiz');
@@ -304,9 +394,7 @@ class QuizNotifier extends Notifier<QuizSession> {
       );
       return;
     }
-    state = _copy(submitted: true, attempt: attempt, answers: [
-      for (final a in state.answers) a ?? -1,
-    ]);
+    state = _copy(submitted: true, attempt: attempt, answers: answers);
     if (attempt.passed) {
       await ref
           .read(enrolmentProvider.notifier)

@@ -19,6 +19,7 @@ import 'screens/portal/assign_course_screen.dart';
 import 'screens/portal/employees_screen.dart';
 import 'screens/portal/employer_dashboard_screen.dart';
 import 'screens/portal/reports_screen.dart';
+import 'screens/portal/trainer_portal_screen.dart';
 import 'screens/public/about_screen.dart';
 import 'screens/public/contact_screen.dart';
 import 'screens/public/home_screen.dart';
@@ -36,14 +37,16 @@ const Set<String> portalRoutes = {
   '/employer/employees',
   '/employer/assign',
   '/employer/reports',
+  '/trainer',
   '/admin',
 };
 
 /// Minimum role required to enter each guarded route family.
-enum AccessRole { public, learner, employer, admin }
+enum AccessRole { public, learner, trainer, employer, admin }
 
 AccessRole accessFor(String route) {
   if (route == '/admin') return AccessRole.admin;
+  if (route == '/trainer') return AccessRole.trainer;
   if (route.startsWith('/employer')) return AccessRole.employer;
   if (const {
     '/dashboard',
@@ -69,6 +72,8 @@ String? redirectForAccess({
         AccessRole.public => true,
         AccessRole.learner =>
           r == 'learner' || r == 'employer' || r == 'trainer' || r == 'administrator',
+        AccessRole.trainer =>
+          r == 'trainer' || r == 'administrator',
         AccessRole.employer =>
           r == 'employer' || r == 'trainer' || r == 'administrator',
         AccessRole.admin => r == 'administrator',
@@ -81,7 +86,8 @@ String? redirectForAccess({
   // Signed in but wrong role → their home, never a privileged area.
   return switch (role) {
     'administrator' => '/admin',
-    'employer' || 'trainer' => '/employer',
+    'trainer' => '/trainer',
+    'employer' => '/employer',
     'learner' => '/dashboard',
     _ => '/',
   };
@@ -105,9 +111,11 @@ RouteFactory createOnGenerateRoute(WidgetRef ref) {
         ? _AccessDeniedPage(
             message: required == AccessRole.learner
                 ? 'Sign in to access your learner area.'
-                : required == AccessRole.employer
-                    ? 'This area is for employer and trainer accounts.'
-                    : 'Administrator access required.',
+                : required == AccessRole.trainer
+                    ? 'This area is for trainer and administrator accounts.'
+                    : required == AccessRole.employer
+                        ? 'This area is for employer and trainer accounts.'
+                        : 'Administrator access required.',
             showLogin: !gate.isSignedIn,
           )
         : _buildPage(name, settings.arguments);
@@ -259,6 +267,8 @@ Widget _buildPage(String name, Object? arguments) {
       return const AssignCourseScreen();
     case '/employer/reports':
       return const ReportsScreen();
+    case '/trainer':
+      return const TrainerPortalScreen();
     case '/admin':
       return const AdminPortalScreen();
     default:

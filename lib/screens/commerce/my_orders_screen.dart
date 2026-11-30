@@ -1,35 +1,29 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../state/app_state.dart';
+import '../../core/backend.dart';
+import '../../data/models.dart';
+import '../../state/learning_providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
-class MyOrdersScreen extends StatelessWidget {
+class MyOrdersScreen extends ConsumerWidget {
   const MyOrdersScreen({super.key});
 
-  static List<Map<String, dynamic>> _linesOf(Map<String, dynamic> order) {
-    final lines = order['lines'];
-    if (lines is List) {
-      return lines.whereType<Map>().map((m) => {
-            'name': '${m['name']}',
-            'qty': m['qty'] is int ? m['qty'] as int : 1,
-            'digital': m['digital'] == true,
-          }).toList();
-    }
-    return [];
-  }
+  static bool _hasDigital(Order order) =>
+      order.lines.any((l) => l.digital) ||
+      order.type == 'digital' ||
+      order.type == 'mixed';
 
-  static bool _hasDigital(Map<String, dynamic> order) =>
-      _linesOf(order).any((l) => l['digital'] == true);
-
-  void _showDetail(BuildContext context, Map<String, dynamic> order) {
-    final lines = _linesOf(order);
+  void _showDetail(BuildContext context, Order order) {
     final digital = _hasDigital(order);
+    final isPaid = order.status == OrderStatus.paid ||
+        order.status == OrderStatus.fulfilled;
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text('Order ${order['id']}'),
+        title: Text('Order ${order.displayId}'),
         content: SizedBox(
           width: 460,
           child: Column(
@@ -40,43 +34,46 @@ class MyOrdersScreen extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  StatusChip(status: '${order['status']}'),
-                  Tag(
-                      label: '${order['type'] ?? 'mixed'}',
-                      color: AppColors.indigo),
+                  StatusChip(status: OrderStatus.label(order.status)),
+                  Tag(label: order.type, color: AppColors.indigo),
                 ],
               ),
               const SizedBox(height: 14),
-              Text('${order['date']} · ${order['customer'] ?? '—'}',
-                  style: const TextStyle(
-                      color: AppColors.muted, fontSize: 13)),
+              Text(
+                  '${order.date.isEmpty ? 'Recent' : order.date} · ${order.customer.isEmpty ? 'Customer' : order.customer}',
+                  style: const TextStyle(color: AppColors.muted, fontSize: 13)),
               const Divider(height: 28),
-              for (final l in lines)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Row(
-                    children: [
-                      Icon(
-                          l['digital'] == true
-                              ? Icons.download_rounded
-                              : Icons.inventory_2_outlined,
-                          size: 18,
-                          color: AppColors.indigo),
-                      const SizedBox(width: 10),
-                      Expanded(
-                          child: Text('${l['name']} ×${l['qty']}',
-                              style:
-                                  const TextStyle(fontSize: 14))),
-                    ],
+              if (order.lines.isEmpty)
+                Text(order.items, style: const TextStyle(fontSize: 14))
+              else
+                for (final l in order.lines)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      children: [
+                        Icon(
+                            l.digital
+                                ? Icons.download_rounded
+                                : Icons.inventory_2_outlined,
+                            size: 18,
+                            color: AppColors.indigo),
+                        const SizedBox(width: 10),
+                        Expanded(
+                            child: Text('${l.name} ×${l.qty}',
+                                style: const TextStyle(fontSize: 14))),
+                        Text('RM${(l.price * l.qty).toStringAsFixed(2)}',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700, fontSize: 13)),
+                      ],
+                    ),
                   ),
-                ),
               const Divider(height: 28),
               Row(
                 children: [
                   const Expanded(
-                      child: Text('Total paid',
+                      child: Text('Total',
                           style: TextStyle(fontWeight: FontWeight.w700))),
-                  Text('${order['amount']}',
+                  Text(order.amountLabel,
                       style: const TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 18,
@@ -91,7 +88,15 @@ class MyOrdersScreen extends StatelessWidget {
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Close'),
           ),
-          if (digital)
+          if (order.status == OrderStatus.pending)
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                Navigator.pushNamed(context, '/confirmation', arguments: order);
+              },
+              child: const Text('Complete order'),
+            )
+          else if (digital && isPaid)
             FilledButton.icon(
               onPressed: () {
                 Navigator.pop(ctx);
@@ -105,7 +110,7 @@ class MyOrdersScreen extends StatelessWidget {
     );
   }
 
-  void _showTracking(BuildContext context, Map<String, dynamic> order) {
+  void _showTracking(BuildContext context, Order order) {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -114,18 +119,19 @@ class MyOrdersScreen extends StatelessWidget {
           children: [
             Icon(Icons.local_shipping_rounded, color: AppColors.indigo),
             SizedBox(width: 10),
-            Text('Track shipment'),
+            Text('Order fulfilment'),
           ],
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Order ${order['id']} · status: ${order['status']}.',
+            Text(
+                'Order ${order.displayId} · status: ${OrderStatus.label(order.status)}.',
                 style: const TextStyle(height: 1.6)),
             const SizedBox(height: 10),
             const Text(
-              'Physical orders move Paid → Shipped → Delivered. The tracking number is emailed once the parcel is dispatched (simulated in this prototype).',
+              'Physical orders progress Pending → Paid → Fulfilled. Digital items unlock in your Digital Library immediately after payment confirmation.',
               style: TextStyle(
                   fontSize: 13.5, height: 1.6, color: AppColors.muted),
             ),
@@ -142,16 +148,26 @@ class MyOrdersScreen extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final state = AppState.instance;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ordersState = ref.watch(ordersProvider);
+    final orders = ordersState.orders;
 
-    if (state.orders.isEmpty) {
+    if (!ordersState.loaded) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 80),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (orders.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 70),
+        padding: const EdgeInsets.symmetric(vertical: 70, horizontal: 20),
         child: EmptyState(
           icon: Icons.receipt_long_outlined,
           title: 'No orders yet',
-          message: 'When you buy courses or products they will appear here.',
+          message: Backend.isConfigured
+              ? 'When you purchase courses or products they will appear here.'
+              : 'Sign in with a configured Supabase backend to view persisted orders.',
           action: PrimaryButton(
               label: 'Browse the store',
               onPressed: () => Navigator.pushNamed(context, '/store')),
@@ -178,12 +194,17 @@ class MyOrdersScreen extends StatelessWidget {
                                 fontSize: 26, fontWeight: FontWeight.w800)),
                         const SizedBox(height: 6),
                         Text(
-                            '${state.orders.length} order(s) · tap a row for details',
-                            style:
-                                const TextStyle(color: AppColors.muted)),
+                            '${orders.length} order(s) · tap a row for details',
+                            style: const TextStyle(color: AppColors.muted)),
                       ],
                     ),
                   ),
+                  IconButton(
+                    tooltip: 'Refresh orders',
+                    onPressed: () => ref.read(ordersProvider.notifier).refresh(),
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                  const SizedBox(width: 8),
                   GhostButton(
                     label: 'Digital library',
                     compact: true,
@@ -199,53 +220,47 @@ class MyOrdersScreen extends StatelessWidget {
                     if (type == ScreenType.mobile) {
                       return Column(
                         children: [
-                          for (final o in state.orders)
+                          for (final o in orders)
                             InkWell(
                               borderRadius: BorderRadius.circular(14),
                               onTap: () => _showDetail(context, o),
                               child: Container(
-                                margin:
-                                    const EdgeInsets.only(bottom: 14),
+                                margin: const EdgeInsets.only(bottom: 14),
                                 padding: const EdgeInsets.all(16),
                                 decoration: BoxDecoration(
                                   color: AppColors.bg,
                                   borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                      color: AppColors.border),
+                                  border: Border.all(color: AppColors.border),
                                 ),
                                 child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Row(
                                       children: [
-                                        Text('${o['id']}',
+                                        Text(o.displayId,
                                             style: const TextStyle(
-                                                fontWeight:
-                                                    FontWeight.w800)),
+                                                fontWeight: FontWeight.w800)),
                                         const Spacer(),
                                         StatusChip(
-                                            status: '${o['status']}'),
+                                            status: OrderStatus.label(o.status)),
                                       ],
                                     ),
                                     const SizedBox(height: 8),
-                                    Text('${o['items']}',
+                                    Text(o.items,
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                            fontSize: 13.5)),
+                                        style: const TextStyle(fontSize: 13.5)),
                                     const SizedBox(height: 10),
                                     Row(
                                       children: [
-                                        Text('${o['date']}',
+                                        Text(o.date,
                                             style: const TextStyle(
                                                 fontSize: 13,
                                                 color: AppColors.muted)),
                                         const Spacer(),
-                                        Text('${o['amount']}',
+                                        Text(o.amountLabel,
                                             style: const TextStyle(
-                                                fontWeight:
-                                                    FontWeight.w800)),
+                                                fontWeight: FontWeight.w800)),
                                       ],
                                     ),
                                   ],
@@ -258,8 +273,7 @@ class MyOrdersScreen extends StatelessWidget {
                     return SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: DataTable(
-                        headingRowColor: WidgetStateProperty.all(
-                            AppColors.bg),
+                        headingRowColor: WidgetStateProperty.all(AppColors.bg),
                         columns: const [
                           DataColumn(label: Text('Order')),
                           DataColumn(label: Text('Date')),
@@ -269,38 +283,43 @@ class MyOrdersScreen extends StatelessWidget {
                           DataColumn(label: Text('Action')),
                         ],
                         rows: [
-                          for (final o in state.orders)
+                          for (final o in orders)
                             DataRow(
-                                onSelectChanged: (_) =>
-                                    _showDetail(context, o),
+                                onSelectChanged: (_) => _showDetail(context, o),
                                 cells: [
-                                  DataCell(Text('${o['id']}',
+                                  DataCell(Text(o.displayId,
                                       style: const TextStyle(
                                           fontWeight: FontWeight.w700))),
-                                  DataCell(Text('${o['date']}')),
+                                  DataCell(Text(o.date)),
                                   DataCell(SizedBox(
                                       width: 340,
-                                      child: Text('${o['items']}',
+                                      child: Text(o.items,
                                           maxLines: 1,
-                                          overflow:
-                                              TextOverflow.ellipsis))),
-                                  DataCell(Text('${o['amount']}')),
+                                          overflow: TextOverflow.ellipsis))),
+                                  DataCell(Text(o.amountLabel)),
                                   DataCell(StatusChip(
-                                      status: '${o['status']}')),
+                                      status: OrderStatus.label(o.status))),
                                   DataCell(
-                                    _hasDigital(o)
+                                    o.status == OrderStatus.pending
                                         ? TextButton(
                                             onPressed: () =>
-                                                Navigator.pushNamed(context,
-                                                    '/digital-library'),
-                                            child:
-                                                const Text('Library'),
+                                                Navigator.pushNamed(
+                                                    context, '/confirmation',
+                                                    arguments: o),
+                                            child: const Text('Pay / Status'),
                                           )
-                                        : TextButton(
-                                            onPressed: () =>
-                                                _showTracking(context, o),
-                                            child: const Text('Track'),
-                                          ),
+                                        : _hasDigital(o)
+                                            ? TextButton(
+                                                onPressed: () =>
+                                                    Navigator.pushNamed(context,
+                                                        '/digital-library'),
+                                                child: const Text('Library'),
+                                              )
+                                            : TextButton(
+                                                onPressed: () =>
+                                                    _showTracking(context, o),
+                                                child: const Text('Track'),
+                                              ),
                                   ),
                                 ]),
                         ],
@@ -322,7 +341,7 @@ class MyOrdersScreen extends StatelessWidget {
                     SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Physical orders move Paid → Shipped → Delivered with emailed tracking. Digital orders unlock in your library as soon as payment succeeds.',
+                        'Physical orders move Pending → Paid → Fulfilled. Digital orders unlock in your library as soon as payment succeeds.',
                         style: TextStyle(fontSize: 13.5, height: 1.55),
                       ),
                     ),
@@ -342,11 +361,11 @@ class StatusChip extends StatelessWidget {
   const StatusChip({super.key, required this.status});
 
   Color get _color => switch (status) {
-        'Paid' => AppColors.success,
+        'Paid' || 'Fulfilled' => AppColors.success,
         'Shipped' => AppColors.indigo,
-        'Delivered' => AppColors.teal,
         'Available' => AppColors.teal,
         'Pending' => AppColors.warning,
+        'Failed' || 'Cancelled' || 'Refunded' => AppColors.danger,
         _ => AppColors.muted,
       };
 

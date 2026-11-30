@@ -93,29 +93,35 @@ class AppLogo extends StatelessWidget {
           AppLogoMark(size: markSize),
           if (!compact) ...[
             const SizedBox(width: 11),
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'MT ALCHEMY',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 16.5,
-                    letterSpacing: .6,
-                    color: wordmarkColor,
+            Flexible(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'MT ALCHEMY',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16.5,
+                      letterSpacing: .6,
+                      color: wordmarkColor,
+                    ),
                   ),
-                ),
-                Text(
-                  'CONSULTANCY · TRAINING · OD',
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    letterSpacing: 1.1,
-                    fontWeight: FontWeight.w700,
-                    color: subtitleColor ?? AppColors.muted,
+                  Text(
+                    'CONSULTANCY · TRAINING · OD',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      letterSpacing: 1.1,
+                      fontWeight: FontWeight.w700,
+                      color: subtitleColor ?? AppColors.muted,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ],

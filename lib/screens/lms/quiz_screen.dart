@@ -3,6 +3,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/backend.dart';
+import '../../data/models.dart';
 import '../../state/learning_providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
@@ -17,15 +18,18 @@ class QuizScreen extends ConsumerStatefulWidget {
 }
 
 class _QuizScreenState extends ConsumerState<QuizScreen> {
-  String? _loadedCourse;
-
   @override
   void initState() {
     super.initState();
-    // Default demo course id matches seed catalogue.
-    _loadedCourse = 'eq-101';
-    Future.microtask(() =>
-        ref.read(quizProvider.notifier).load(_loadedCourse!));
+    Future.microtask(() {
+      if (!mounted) return;
+      final arg = ModalRoute.of(context)?.settings.arguments;
+      final courseId = arg is Course
+          ? arg.id
+          : ref.read(activeCourseIdProvider);
+      ref.read(activeCourseIdProvider.notifier).select(courseId);
+      ref.read(quizProvider.notifier).load(courseId);
+    });
   }
 
   @override

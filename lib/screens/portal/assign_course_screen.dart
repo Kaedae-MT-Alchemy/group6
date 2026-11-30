@@ -1,33 +1,46 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/brand_data.dart';
-import '../../state/app_state.dart';
+import '../../data/models.dart';
+import '../../state/cart_provider.dart';
+import '../../state/portal_providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/portal_shell.dart';
 import 'employer_dashboard_screen.dart';
 
-class AssignCourseScreen extends StatefulWidget {
+class AssignCourseScreen extends ConsumerStatefulWidget {
   const AssignCourseScreen({super.key});
 
   @override
-  State<AssignCourseScreen> createState() => _AssignCourseScreenState();
+  ConsumerState<AssignCourseScreen> createState() => _AssignCourseScreenState();
 }
 
-class _AssignCourseScreenState extends State<AssignCourseScreen> {
-  String _courseId = Content.courses.first.id;
-  final Set<int> _selected = {0, 1};
-  String _deadline = '30 October 2026';
+class _AssignCourseScreenState extends ConsumerState<AssignCourseScreen> {
+  String? _courseId;
+  final Set<int> _selected = {0};
+  DateTime _deadlineDate = DateTime.now().add(const Duration(days: 14));
   bool _notify = true;
+  bool _submitting = false;
+
+  String get _deadlineLabel =>
+      '${_deadlineDate.day} ${_month(_deadlineDate.month)} ${_deadlineDate.year}';
 
   @override
   Widget build(BuildContext context) {
-    final state = AppState.instance;
-    final course =
-        Content.courses.firstWhere((c) => c.id == _courseId);
+    final portal = ref.watch(employerPortalProvider);
+    final roster = portal.roster;
+    final catalog =
+        ref.watch(coursesProvider).valueOrNull?.dataOrNull ?? Content.courses;
+    final selectedId = _courseId ?? catalog.first.id;
+    final course = catalog.firstWhere(
+      (c) => c.id == selectedId,
+      orElse: () => catalog.first,
+    );
     final departments = <String>{
-      for (final e in state.roster) e.department,
+      for (final e in roster) e.department,
     };
 
     return PortalShell(
@@ -44,57 +57,57 @@ class _AssignCourseScreenState extends State<AssignCourseScreen> {
               child: SingleChildScrollView(
                 child: Column(
                   children: [
-                    for (final c in Content.courses)
-                  InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => setState(() => _courseId = c.id),
-                    child: AnimatedContainer(
-                      duration: 180.ms,
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: _courseId == c.id
-                            ? AppColors.purpleSoft
-                            : AppColors.bg,
+                    for (final c in catalog)
+                      InkWell(
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: _courseId == c.id
-                              ? AppColors.purple
-                              : AppColors.border,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          NetworkImg(
-                            url: c.image,
-                            width: 50,
-                            height: 50,
-                            radius: BorderRadius.circular(10),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(c.title,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 14)),
-                                const SizedBox(height: 3),
-                                Text('${c.modules} modules · ${c.duration}',
-                                    style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.muted)),
-                              ],
+                        onTap: () => setState(() => _courseId = c.id),
+                        child: AnimatedContainer(
+                          duration: 180.ms,
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: course.id == c.id
+                                ? AppColors.purpleSoft
+                                : AppColors.bg,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: course.id == c.id
+                                  ? AppColors.purple
+                                  : AppColors.border,
                             ),
                           ),
-                          if (_courseId == c.id)
-                            const Icon(Icons.check_circle_rounded,
-                                color: AppColors.purple, size: 20),
-                        ],
+                          child: Row(
+                            children: [
+                              NetworkImg(
+                                url: c.image,
+                                width: 50,
+                                height: 50,
+                                radius: BorderRadius.circular(10),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(c.title,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 14)),
+                                    const SizedBox(height: 3),
+                                    Text('${c.modules} modules · ${c.duration}',
+                                        style: const TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.muted)),
+                                  ],
+                                ),
+                              ),
+                              if (course.id == c.id)
+                                const Icon(Icons.check_circle_rounded,
+                                    color: AppColors.purple, size: 20),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
                   ],
                 ),
               ),
@@ -107,51 +120,55 @@ class _AssignCourseScreenState extends State<AssignCourseScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text('Select employees',
-                    style: TextStyle(
-                        fontWeight: FontWeight.w800, fontSize: 15)),
+                    style:
+                        TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                 const SizedBox(height: 14),
-                for (final dept in departments) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(dept.toUpperCase(),
-                        style: const TextStyle(
-                            fontSize: 11,
-                            letterSpacing: 1.2,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.muted)),
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (var i = 0; i < state.roster.length; i++)
-                        if (state.roster[i].department == dept)
-                          FilterChip(
-                            avatar: CircleAvatar(
-                              radius: 10,
-                              backgroundColor: AppColors.deepBlue,
-                              child: Text(
-                                state.roster[i].name.isEmpty
-                                    ? '?'
-                                    : state.roster[i].name[0],
-                                style: const TextStyle(
-                                    fontSize: 10,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w800),
+                if (roster.isEmpty)
+                  const Text('No employees on roster yet. Add employees first.',
+                      style: TextStyle(color: AppColors.muted))
+                else
+                  for (final dept in departments) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(dept.toUpperCase(),
+                          style: const TextStyle(
+                              fontSize: 11,
+                              letterSpacing: 1.2,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.muted)),
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (var i = 0; i < roster.length; i++)
+                          if (roster[i].department == dept)
+                            FilterChip(
+                              avatar: CircleAvatar(
+                                radius: 10,
+                                backgroundColor: AppColors.deepBlue,
+                                child: Text(
+                                  roster[i].name.isEmpty
+                                      ? '?'
+                                      : roster[i].name[0],
+                                  style: const TextStyle(
+                                      fontSize: 10,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800),
+                                ),
                               ),
+                              label: Text(roster[i].name),
+                              selected: _selected.contains(i),
+                              selectedColor: AppColors.purpleSoft,
+                              checkmarkColor: AppColors.purple,
+                              onSelected: (sel) => setState(() {
+                                sel ? _selected.add(i) : _selected.remove(i);
+                              }),
                             ),
-                            label: Text(state.roster[i].name),
-                            selected: _selected.contains(i),
-                            selectedColor: AppColors.purpleSoft,
-                            checkmarkColor: AppColors.purple,
-                            onSelected: (sel) => setState(() {
-                              sel ? _selected.add(i) : _selected.remove(i);
-                            }),
-                          ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                ],
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                 const Divider(),
                 const SizedBox(height: 14),
                 Row(
@@ -162,25 +179,24 @@ class _AssignCourseScreenState extends State<AssignCourseScreen> {
                         children: [
                           const Text('Deadline',
                               style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13.5)),
+                                  fontWeight: FontWeight.w700, fontSize: 13.5)),
                           const SizedBox(height: 8),
                           OutlinedButton.icon(
                             onPressed: () async {
+                              final now = DateTime.now();
                               final picked = await showDatePicker(
                                 context: context,
-                                initialDate: DateTime(2026, 10, 30),
-                                firstDate: DateTime(2026, 10, 12),
-                                lastDate: DateTime(2027, 6, 30),
+                                initialDate: _deadlineDate,
+                                firstDate: now,
+                                lastDate: now.add(const Duration(days: 730)),
                               );
                               if (picked != null) {
-                                setState(() => _deadline =
-                                    '${picked.day} ${_month(picked.month)} ${picked.year}');
+                                setState(() => _deadlineDate = picked);
                               }
                             },
                             icon: const Icon(Icons.calendar_month_rounded,
                                 size: 18),
-                            label: Text(_deadline),
+                            label: Text(_deadlineLabel),
                           ),
                         ],
                       ),
@@ -203,14 +219,15 @@ class _AssignCourseScreenState extends State<AssignCourseScreen> {
                 Row(
                   children: [
                     PrimaryButton(
-                      label: 'Assign Course',
+                      label: _submitting ? 'Assigning…' : 'Assign Course',
                       icon: Icons.send_rounded,
-                      onPressed: _selected.isEmpty
+                      onPressed: _selected.isEmpty || roster.isEmpty || _submitting
                           ? null
-                          : () => _confirm(context, course.title),
+                          : () => _confirm(context, course, roster),
                     ),
                     const SizedBox(width: 12),
-                    Text('${_selected.length} employee(s) selected',
+                    Text(
+                        '${_selected.where((i) => i < roster.length).length} employee(s) selected',
                         style: const TextStyle(
                             fontSize: 13.5, color: AppColors.muted)),
                   ],
@@ -241,65 +258,75 @@ class _AssignCourseScreenState extends State<AssignCourseScreen> {
         'August', 'September', 'October', 'November', 'December'
       ][m - 1];
 
-  void _confirm(BuildContext context, String courseTitle) {
-    final state = AppState.instance;
-    final valid =
-        _selected.where((i) => i < state.roster.length).toList()..sort();
+  Future<void> _confirm(
+      BuildContext context, Course course, List<Employee> roster) async {
+    final valid = _selected.where((i) => i < roster.length).toList()..sort();
     if (valid.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Select at least one employee')),
       );
       return;
     }
-    final names = [for (final i in valid) state.roster[i].name];
-    state.assignCourse(
-        course: courseTitle, employees: names, deadline: _deadline);
-    setState(() {
-      _selected
-        ..clear()
-        ..addAll(valid);
-    });
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.check_circle_rounded, color: AppColors.success),
-            SizedBox(width: 10),
-            Text('Course assigned'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '“$courseTitle” assigned to ${names.length} employee(s): ${names.join(', ')}.',
-              style: const TextStyle(height: 1.6),
+    final chosen = [for (final i in valid) roster[i]];
+    setState(() => _submitting = true);
+    final res = await ref.read(employerPortalProvider.notifier).assignCourse(
+          course: course,
+          employees: chosen,
+          deadline: _deadlineDate,
+        );
+    if (!mounted) return;
+    setState(() => _submitting = false);
+
+    res.when(
+      success: (_) {
+        showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: const Row(
+              children: [
+                Icon(Icons.check_circle_rounded, color: AppColors.success),
+                SizedBox(width: 10),
+                Text('Course assigned'),
+              ],
             ),
-            const SizedBox(height: 10),
-            Text('Deadline: $_deadline',
-                style: const TextStyle(fontWeight: FontWeight.w700)),
-            if (_notify)
-              const Text('Employees will receive an in-app notification.',
-                  style: TextStyle(fontSize: 13, color: AppColors.muted)),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              Navigator.pushNamed(context, '/employer/reports');
-            },
-            child: const Text('View progress'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '“${course.title}” assigned to ${chosen.length} employee(s): ${chosen.map((e) => e.name).join(', ')}.',
+                  style: const TextStyle(height: 1.6),
+                ),
+                const SizedBox(height: 10),
+                Text('Deadline: $_deadlineLabel',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                if (_notify)
+                  const Text('Employees will receive an in-app notification.',
+                      style: TextStyle(fontSize: 13, color: AppColors.muted)),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  Navigator.pushNamed(context, '/employer/reports');
+                },
+                child: const Text('View progress'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Done'),
+              ),
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Done'),
-          ),
-        ],
-      ),
-    ).then((_) => setState(() {}));
+        );
+      },
+      failure: (f) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(f.message)));
+      },
+    );
   }
 }

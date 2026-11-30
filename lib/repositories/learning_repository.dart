@@ -29,6 +29,18 @@ class QuizRepository {
       return Success(List.of(_demoQuestions(includeAnswers: includeAnswers)));
     }
     try {
+      if (!includeAnswers) {
+        final rpcRows = await Backend.client.rpc(
+          'get_quiz_questions',
+          params: {'p_course_id': courseId},
+        );
+        if (rpcRows is List && rpcRows.isNotEmpty) {
+          return Success([
+            for (final r in rpcRows)
+              QuizQuestion.fromJson(Map<String, dynamic>.from(r as Map)),
+          ]);
+        }
+      }
       final rows = await Backend.client
           .from('quiz_questions')
           .select(includeAnswers

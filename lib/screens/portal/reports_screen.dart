@@ -1,20 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/models.dart';
 import '../../data/reporting.dart';
-import '../../state/app_state.dart';
+import '../../state/portal_providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/portal_shell.dart';
 import 'employer_dashboard_screen.dart';
 
-class ReportsScreen extends StatelessWidget {
+class ReportsScreen extends ConsumerWidget {
   const ReportsScreen({super.key});
 
-  void _exportCsv(BuildContext context) {
-    final csv =
-        Reporting.performanceCsv(AppState.instance.roster);
+  void _exportCsv(BuildContext context, List<Employee> roster) {
+    final csv = Reporting.performanceCsv(roster);
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -65,8 +66,7 @@ class ReportsScreen extends StatelessWidget {
               if (ctx.mounted) Navigator.pop(ctx);
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                      content: Text('CSV copied to clipboard')),
+                  const SnackBar(content: Text('CSV copied to clipboard')),
                 );
               }
             },
@@ -79,16 +79,18 @@ class ReportsScreen extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final state = AppState.instance;
-    final stats = Reporting.reportStats(state.roster);
-    final depts = Reporting.departmentPerformance(state.roster);
-    final certified =
-        state.roster.where((e) => e.progress >= 100).toList();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final portal = ref.watch(employerPortalProvider);
+    final roster = portal.roster;
+    final stats = Reporting.reportStats(roster);
+    final depts = Reporting.departmentPerformance(roster);
+    final certified = roster.where((e) => e.progress >= 100).toList();
 
     return PortalShell(
       title: 'Corporate learning reports',
-      subtitle: 'Overall, department and individual performance · sample data',
+      subtitle: portal.demo
+          ? 'Overall, department and individual performance · preview data'
+          : 'Overall, department and individual performance · live roster',
       activeRoute: '/employer/reports',
       items: EmployerDashboardScreen.items,
       child: Column(
@@ -96,16 +98,19 @@ class ReportsScreen extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Expanded(
-                child: Text('Reporting period: 1 Sep – 12 Oct 2026 · sample data',
-                    style: TextStyle(
+              Expanded(
+                child: Text(
+                    portal.demo
+                        ? 'Reporting source: Preview sample roster'
+                        : 'Reporting source: Persisted organisation roster',
+                    style: const TextStyle(
                         color: AppColors.muted, fontWeight: FontWeight.w600)),
               ),
               PrimaryButton(
                 label: 'Export CSV',
                 icon: Icons.table_chart_rounded,
                 compact: true,
-                onPressed: () => _exportCsv(context),
+                onPressed: () => _exportCsv(context, roster),
               ),
             ],
           ),
@@ -159,8 +164,9 @@ class ReportsScreen extends StatelessWidget {
             builder: (context, type) {
               final dept = Panel(
                 title: 'Department performance',
-                trailing: const Tag(
-                    label: 'SAMPLE', color: AppColors.warning),
+                trailing: portal.demo
+                    ? const Tag(label: 'PREVIEW', color: AppColors.warning)
+                    : const Tag(label: 'LIVE', color: AppColors.success),
                 child: Column(
                   children: [
                     for (final d in depts)
@@ -190,8 +196,7 @@ class ReportsScreen extends StatelessWidget {
                             const SizedBox(height: 8),
                             TweenAnimationBuilder<double>(
                               tween: Tween(
-                                  begin: 0,
-                                  end: d.averageProgress / 100),
+                                  begin: 0, end: d.averageProgress / 100),
                               duration: 900.ms,
                               curve: Curves.easeOutCubic,
                               builder: (context, v, _) => ClipRRect(
@@ -212,9 +217,9 @@ class ReportsScreen extends StatelessWidget {
                         ),
                       ),
                     const Text(
-                      'Averages are computed live from each learner’s course progress.',
-                      style: TextStyle(
-                          fontSize: 12.5, color: AppColors.muted),
+                      'Averages are computed from each learner’s persisted progress.',
+                      style:
+                          TextStyle(fontSize: 12.5, color: AppColors.muted),
                     ),
                   ],
                 ),
@@ -264,9 +269,6 @@ class ReportsScreen extends StatelessWidget {
                           ],
                         ),
                       ),
-                    const Text('Certificates are verifiable via QR ID.',
-                        style: TextStyle(
-                            fontSize: 12.5, color: AppColors.muted)),
                   ],
                 ),
               );
@@ -288,8 +290,9 @@ class ReportsScreen extends StatelessWidget {
           const SizedBox(height: 20),
           Panel(
             title: 'Individual performance',
-            trailing: const Tag(
-                label: 'SAMPLE', color: AppColors.warning),
+            trailing: portal.demo
+                ? const Tag(label: 'PREVIEW', color: AppColors.warning)
+                : const Tag(label: 'LIVE', color: AppColors.success),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: DataTable(
@@ -302,7 +305,7 @@ class ReportsScreen extends StatelessWidget {
                   DataColumn(label: Text('Status')),
                 ],
                 rows: [
-                  for (final e in state.roster)
+                  for (final e in roster)
                     DataRow(cells: [
                       DataCell(Text(e.name,
                           style: const TextStyle(fontWeight: FontWeight.w600))),
@@ -310,16 +313,14 @@ class ReportsScreen extends StatelessWidget {
                       DataCell(SizedBox(
                           width: 250,
                           child: Text(e.course,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis))),
+                              maxLines: 1, overflow: TextOverflow.ellipsis))),
                       DataCell(Text('${e.progress}%')),
                       DataCell(Text(e.score == 0 ? '—' : '${e.score}%')),
                       DataCell(Tag(
                         label: e.status,
                         color: e.status == 'Completed'
                             ? AppColors.success
-                            : e.status == 'Not Started' ||
-                                    e.status == 'Invited'
+                            : e.status == 'Not Started' || e.status == 'Invited'
                                 ? AppColors.muted
                                 : AppColors.indigo,
                       )),

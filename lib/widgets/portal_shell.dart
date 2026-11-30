@@ -1,7 +1,9 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../main.dart' show BackendStatusBanner;
+import '../services/realtime_service.dart';
 import '../state/auth_controller.dart';
 import '../state/providers.dart';
 import '../theme/app_theme.dart';
@@ -161,6 +163,8 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                           ),
                         ),
                         const SizedBox(width: 12),
+                        _NotificationBell(),
+                        const SizedBox(width: 8),
                         _RoleChip(roleLabel),
                         const SizedBox(width: 8),
                         IconButton(
@@ -180,6 +184,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
                     ),
                   ),
                 ),
+                const BackendStatusBanner(),
                 Expanded(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(24),
@@ -189,6 +194,112 @@ class _PortalShellState extends ConsumerState<PortalShell> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NotificationBell extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notes = ref.watch(notificationsProvider);
+    final unread = notes.unreadCount;
+    return IconButton(
+      tooltip: 'Notifications',
+      onPressed: () {
+        showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: Row(
+              children: [
+                const Text('Notifications'),
+                const Spacer(),
+                if (unread > 0)
+                  TextButton(
+                    onPressed: () =>
+                        ref.read(notificationsProvider.notifier).markAllRead(),
+                    child: const Text('Mark all read'),
+                  ),
+              ],
+            ),
+            content: SizedBox(
+              width: 420,
+              child: notes.items.isEmpty
+                  ? const Text('No notifications yet.',
+                      style: TextStyle(color: AppColors.muted))
+                  : ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 340),
+                      child: ListView(
+                        shrinkWrap: true,
+                        children: [
+                          for (final n in notes.items)
+                            ListTile(
+                              dense: true,
+                              leading: Icon(
+                                n.isRead
+                                    ? Icons.notifications_none_rounded
+                                    : Icons.notifications_active_rounded,
+                                color: n.isRead
+                                    ? AppColors.muted
+                                    : AppColors.purple,
+                              ),
+                              title: Text(n.title,
+                                  style: TextStyle(
+                                      fontWeight: n.isRead
+                                          ? FontWeight.w500
+                                          : FontWeight.w800)),
+                              subtitle: Text(n.body),
+                              onTap: () async {
+                                await ref
+                                    .read(notificationsProvider.notifier)
+                                    .markRead(n.id);
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                if (n.actionRoute != null &&
+                                    n.actionRoute!.startsWith('/') &&
+                                    context.mounted) {
+                                  Navigator.pushNamed(context, n.actionRoute!);
+                                }
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Close'),
+              ),
+            ],
+          ),
+        );
+      },
+      icon: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          const Icon(Icons.notifications_outlined, size: 22),
+          if (unread > 0)
+            Positioned(
+              right: -4,
+              top: -4,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: AppColors.purple,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  '$unread',
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
         ],
       ),
     );

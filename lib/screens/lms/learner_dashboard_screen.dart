@@ -6,8 +6,9 @@ import '../../core/backend.dart';
 import '../../data/brand_data.dart';
 import '../../data/models.dart';
 import '../../data/reporting.dart';
-import '../../state/app_state.dart';
 import '../../state/auth_controller.dart';
+import '../../state/cart_provider.dart';
+import '../../state/learning_providers.dart';
 import '../../state/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
@@ -23,21 +24,11 @@ class LearnerDashboardScreen extends ConsumerStatefulWidget {
 
 class _LearnerDashboardScreenState
     extends ConsumerState<LearnerDashboardScreen> {
-  late final TextEditingController _name;
-  late final TextEditingController _email;
+  final _name = TextEditingController();
+  final _email = TextEditingController();
   final _profileKey = GlobalKey<FormState>();
-
-  @override
-  void initState() {
-    super.initState();
-    final profile = ref.read(userProfileProvider).valueOrNull;
-    _name = TextEditingController(
-        text: profile?.displayName ??
-            AppState.instance.userName ??
-            'Learner');
-    _email = TextEditingController(
-        text: profile?.email ?? 'learner@mtalchemy.my');
-  }
+  String _preferredArea = 'Emotional Intelligence';
+  bool _seededProfile = false;
 
   @override
   void dispose() {
@@ -46,13 +37,11 @@ class _LearnerDashboardScreenState
     super.dispose();
   }
 
-  /// Enrolled catalogue hours, resolved live from course durations.
-  int _courseHours(AppState state) {
+  int _courseHours(Set<String> enrolledIds, List<Course> catalog) {
     final titles = [
-      for (final id in state.enrolled)
-        Content.courses
-            .firstWhere((c) => c.id == id,
-                orElse: () => Content.courses.first)
+      for (final id in enrolledIds)
+        catalog
+            .firstWhere((c) => c.id == id, orElse: () => catalog.first)
             .title,
     ];
     return Reporting.learningHoursFor(titles);
@@ -60,51 +49,75 @@ class _LearnerDashboardScreenState
 
   @override
   Widget build(BuildContext context) {
-    final state = AppState.instance;
-    final pct = (state.activeProgress * 100).round();
-    final active = Content.courses
-        .firstWhere((c) => c.id == state.activeCourseId,
-            orElse: () => Content.courses.first);
+    final profile = ref.watch(userProfileProvider).valueOrNull;
+    if (!_seededProfile && profile != null) {
+      _name.text = profile.displayName;
+      _email.text = profile.email;
+      _seededProfile = true;
+    }
+
+    final enrolment = ref.watch(enrolmentProvider);
+    final ordersState = ref.watch(ordersProvider);
+    final activeId = ref.watch(activeCourseIdProvider);
+    final catalog =
+        ref.watch(coursesProvider).valueOrNull?.dataOrNull ?? Content.courses;
+    final active = catalog.firstWhere(
+      (c) => c.id == activeId,
+      orElse: () => catalog.first,
+    );
+    final progress = enrolment.progressOf(active.id);
+    final pct = (progress * 100).round();
+    final inProgressCount = enrolment.enrolled
+        .where((id) => enrolment.progressOf(id) < 0.99)
+        .length;
 
     return PortalShell(
       title: 'Learner Dashboard',
-      subtitle: 'Welcome back — pick up where you left off',
+      subtitle: enrolment.demo
+          ? 'Preview mode — connect Supabase for live progress'
+          : 'Welcome back — pick up where you left off',
       activeRoute: '/dashboard',
       items: const [
         PortalNavItem('Overview', Icons.dashboard_rounded, '/dashboard'),
         PortalNavItem('Course player', Icons.play_circle_rounded, '/player'),
         PortalNavItem('Quiz / Assessment', Icons.quiz_rounded, '/quiz'),
-        PortalNavItem('Certificate', Icons.workspace_premium_rounded, '/certificate'),
+        PortalNavItem(
+            'Certificate', Icons.workspace_premium_rounded, '/certificate'),
         PortalNavItem('Learning Hub', Icons.school_rounded, '/upskilling'),
         PortalNavItem('Store', Icons.storefront_rounded, '/store'),
         PortalNavItem('My orders', Icons.receipt_long_rounded, '/orders'),
-        PortalNavItem('Digital library', Icons.download_rounded, '/digital-library'),
+        PortalNavItem(
+            'Digital library', Icons.download_rounded, '/digital-library'),
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _continueCard(course: active, pct: pct),
+          _continueCard(
+            displayName: profile?.displayName ?? 'Learner',
+            course: active,
+            pct: pct,
+          ),
           const SizedBox(height: 22),
           ResponsiveBuilder(
             builder: (context, type) {
               final tiles = [
                 StatTile(
-                    value: '${state.enrolled.length}',
+                    value: '${enrolment.enrolled.length}',
                     label: 'Courses enrolled',
                     icon: Icons.menu_book_rounded,
                     accent: AppColors.deepBlue),
                 StatTile(
-                    value: '${state.enrolled.length - 1}',
+                    value: '$inProgressCount',
                     label: 'In progress',
                     icon: Icons.timelapse_rounded,
                     accent: AppColors.purple),
                 StatTile(
-                    value: '${state.certificateIssued ? 1 : 0}',
-                    label: 'Certificates earned',
+                    value: '${enrolment.completedCoursesCount}',
+                    label: 'Completed',
                     icon: Icons.workspace_premium_rounded,
                     accent: AppColors.softYellow),
                 StatTile(
-                    value: '${_courseHours(state)}h',
+                    value: '${_courseHours(enrolment.enrolled, catalog)}h',
                     label: 'Learning hours',
                     icon: Icons.schedule_rounded,
                     accent: AppColors.teal),
@@ -132,10 +145,10 @@ class _LearnerDashboardScreenState
           const SizedBox(height: 22),
           ResponsiveBuilder(
             builder: (context, type) {
-              final learning = _myLearning(state);
+              final learning = _myLearning(enrolment, catalog);
               final side = Column(
                 children: [
-                  _achievements(),
+                  _achievements(enrolment),
                   const SizedBox(height: 20),
                   _profileForm(),
                 ],
@@ -158,13 +171,17 @@ class _LearnerDashboardScreenState
             },
           ),
           const SizedBox(height: 22),
-          _ordersPanel(state),
+          _ordersPanel(ordersState.orders),
         ],
       ),
     );
   }
 
-  Widget _continueCard({required Course course, required int pct}) {
+  Widget _continueCard({
+    required String displayName,
+    required Course course,
+    required int pct,
+  }) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(26),
@@ -181,19 +198,17 @@ class _LearnerDashboardScreenState
           final text = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Welcome, ${AppState.instance.userName ?? 'Learner'}',
+              Text('Welcome, $displayName',
                   style: const TextStyle(
                       color: Colors.white,
                       fontSize: 26,
                       fontWeight: FontWeight.w800)),
               const SizedBox(height: 6),
-              Text('Continue learning — you are almost there.',
+              Text('Continue learning — pick up where you left off.',
                   style: TextStyle(
                       color: Colors.white.withValues(alpha: .8), fontSize: 15)),
               const SizedBox(height: 22),
-              Tag(
-                  label: course.category,
-                  color: AppColors.softYellow),
+              Tag(label: course.category, color: AppColors.softYellow),
               const SizedBox(height: 14),
               Text(course.title,
                   style: const TextStyle(
@@ -210,8 +225,7 @@ class _LearnerDashboardScreenState
                         tween: Tween(begin: 0, end: pct / 100),
                         duration: 900.ms,
                         curve: Curves.easeOutCubic,
-                        builder: (context, v, _) =>
-                            LinearProgressIndicator(
+                        builder: (context, v, _) => LinearProgressIndicator(
                           value: v,
                           minHeight: 10,
                           backgroundColor: Colors.white.withValues(alpha: .2),
@@ -232,16 +246,23 @@ class _LearnerDashboardScreenState
               const SizedBox(height: 20),
               Wrap(
                 spacing: 12,
+                runSpacing: 10,
                 children: [
                   PrimaryButton(
                     label: 'Continue Course',
                     icon: Icons.play_arrow_rounded,
-                    onPressed: () => Navigator.pushNamed(context, '/player'),
+                    onPressed: () {
+                      ref
+                          .read(activeCourseIdProvider.notifier)
+                          .select(course.id);
+                      Navigator.pushNamed(context, '/player');
+                    },
                   ),
                   GhostButton(
                     label: 'Take the quiz',
                     compact: true,
-                    onPressed: () => Navigator.pushNamed(context, '/quiz'),
+                    onPressed: () =>
+                        Navigator.pushNamed(context, '/quiz', arguments: course),
                   ),
                 ],
               ),
@@ -306,111 +327,128 @@ class _LearnerDashboardScreenState
     );
   }
 
-  Widget _myLearning(AppState state) {
+  Widget _myLearning(EnrolmentState enrolment, List<Course> catalog) {
     return Panel(
       title: 'My learning',
       trailing: TextButton(
         onPressed: () => Navigator.pushNamed(context, '/upskilling'),
         child: const Text('Browse more'),
       ),
-      child: Column(
-        children: [
-          for (final id in state.enrolled)
-            Builder(builder: (context) {
-              final c = Content.courses.firstWhere((x) => x.id == id,
-                  orElse: () => Content.courses.first);
-              final p = id == state.activeCourseId
-                  ? state.activeProgress
-                  : 1.0;
-              return Container(
-                margin: const EdgeInsets.only(bottom: 14),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.bg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  children: [
-                    NetworkImg(
-                      url: c.image,
-                      width: 64,
-                      height: 64,
-                      radius: BorderRadius.circular(12),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+      child: enrolment.enrolled.isEmpty
+          ? EmptyState(
+              icon: Icons.school_outlined,
+              title: 'No courses enrolled yet',
+              message: 'Explore the Learning Hub to enrol in a programme.',
+              action: PrimaryButton(
+                label: 'Browse courses',
+                compact: true,
+                onPressed: () => Navigator.pushNamed(context, '/upskilling'),
+              ),
+            )
+          : Column(
+              children: [
+                for (final id in enrolment.enrolled)
+                  Builder(builder: (context) {
+                    final c = catalog.firstWhere((x) => x.id == id,
+                        orElse: () => catalog.first);
+                    final p = enrolment.progressOf(c.id);
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppColors.bg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Row(
                         children: [
-                          Text(c.title,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w800, fontSize: 15)),
-                          const SizedBox(height: 4),
-                          Text('${c.modules} modules · ${c.duration}',
-                              style: const TextStyle(
-                                  fontSize: 12.5, color: AppColors.muted)),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(99),
-                                  child: LinearProgressIndicator(
-                                    value: p,
-                                    minHeight: 7,
-                                    backgroundColor: AppColors.border,
-                                    valueColor:
-                                        const AlwaysStoppedAnimation(
-                                            AppColors.purple),
-                                  ),
+                          NetworkImg(
+                            url: c.image,
+                            width: 64,
+                            height: 64,
+                            radius: BorderRadius.circular(12),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(c.title,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 15)),
+                                const SizedBox(height: 4),
+                                Text('${c.modules} modules · ${c.duration}',
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: AppColors.muted)),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(99),
+                                        child: LinearProgressIndicator(
+                                          value: p,
+                                          minHeight: 7,
+                                          backgroundColor: AppColors.border,
+                                          valueColor:
+                                              const AlwaysStoppedAnimation(
+                                                  AppColors.purple),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Text('${(p * 100).round()}%',
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13)),
+                                  ],
                                 ),
-                              ),
-                              const SizedBox(width: 10),
-                              Text('${(p * 100).round()}%',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 13)),
-                            ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          PrimaryButton(
+                            label: p >= 1 ? 'Review' : 'Continue',
+                            compact: true,
+                            onPressed: () {
+                              ref
+                                  .read(activeCourseIdProvider.notifier)
+                                  .select(c.id);
+                              Navigator.pushNamed(context, '/player');
+                            },
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    PrimaryButton(
-                      label: p >= 1 ? 'Review' : 'Continue',
-                      compact: true,
-                      onPressed: () {
-                        state.openCourse(c.id);
-                        Navigator.pushNamed(context, '/player');
-                      },
-                    ),
-                  ],
-                ),
-              );
-            }),
-        ],
-      ),
+                    );
+                  }),
+              ],
+            ),
     );
   }
 
-  Widget _achievements() {
-    final state = AppState.instance;
+  Widget _achievements(EnrolmentState enrolment) {
     return Panel(
       title: 'Achievements',
       child: Column(
         children: [
           Row(
             children: [
-              _badge(Icons.workspace_premium_rounded, AppColors.softYellow,
-                  '${state.certificateIssued ? 1 : 0}', 'Certificates'),
+              _badge(
+                  Icons.workspace_premium_rounded,
+                  AppColors.softYellow,
+                  '${enrolment.completedCoursesCount}',
+                  'Certificates'),
               const SizedBox(width: 12),
-              _badge(Icons.emoji_events_rounded, AppColors.purple,
-                  '${state.completedLessons.length}',
+              _badge(
+                  Icons.emoji_events_rounded,
+                  AppColors.purple,
+                  '${enrolment.totalCompletedLessons}',
                   'Lessons completed'),
               const SizedBox(width: 12),
               _badge(Icons.menu_book_rounded, AppColors.teal,
-                  '${state.enrolled.length}', 'Courses enrolled'),
+                  '${enrolment.enrolled.length}', 'Courses enrolled'),
             ],
           ),
           const SizedBox(height: 16),
@@ -426,7 +464,7 @@ class _LearnerDashboardScreenState
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Finish Module 5 and pass the quiz to unlock your certificate.',
+                    'Complete all modules and pass the final assessment (4/5) to unlock your verifiable certificate.',
                     style: TextStyle(fontSize: 13, height: 1.5),
                   ),
                 ),
@@ -456,8 +494,7 @@ class _LearnerDashboardScreenState
                     fontWeight: FontWeight.w800, fontSize: 17)),
             Text(label,
                 textAlign: TextAlign.center,
-                style:
-                    const TextStyle(fontSize: 11.5, color: AppColors.muted)),
+                style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
           ],
         ),
       ),
@@ -484,25 +521,16 @@ class _LearnerDashboardScreenState
             const SizedBox(height: 14),
             TextFormField(
               controller: _email,
-              keyboardType: TextInputType.emailAddress,
+              readOnly: true,
               decoration: const InputDecoration(
                 labelText: 'Email',
                 prefixIcon: Icon(Icons.mail_outline_rounded),
               ),
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) {
-                  return 'Email address is required';
-                }
-                if (!RegExp(r'^[\w\.\-]+@([\w\-]+\.)+[\w\-]{2,4}$')
-                    .hasMatch(v.trim())) {
-                  return 'Invalid email format';
-                }
-                return null;
-              },
             ),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
-              initialValue: 'Emotional Intelligence',
+              initialValue: _preferredArea,
+              isExpanded: true,
               decoration: const InputDecoration(
                 labelText: 'Preferred learning area',
                 prefixIcon: Icon(Icons.favorite_outline_rounded),
@@ -513,14 +541,19 @@ class _LearnerDashboardScreenState
                     child: Text('Emotional Intelligence')),
                 DropdownMenuItem(
                     value: 'Leadership', child: Text('Leadership')),
-                DropdownMenuItem(value: 'Mindfulness', child: Text('Mindfulness')),
+                DropdownMenuItem(
+                    value: 'Mindfulness', child: Text('Mindfulness')),
                 DropdownMenuItem(
                     value: 'Communication', child: Text('Communication')),
               ],
-              onChanged: (_) {},
+              onChanged: (v) {
+                if (v != null) setState(() => _preferredArea = v);
+              },
             ),
             const SizedBox(height: 18),
-            Row(
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
               children: [
                 PrimaryButton(
                   label: 'Save changes',
@@ -531,14 +564,14 @@ class _LearnerDashboardScreenState
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                             content: Text(
-                                'Profile updates need backend configuration. See README → Setup.')),
+                                'Profile updates require a configured Supabase backend.')),
                       );
                       return;
                     }
                     final result = await ref
                         .read(authControllerProvider)
                         .updateDisplayName(_name.text.trim());
-                    if (!context.mounted) return;
+                    if (!mounted) return;
                     result.when(
                       success: (_) => ScaffoldMessenger.of(context)
                           .showSnackBar(
@@ -548,7 +581,6 @@ class _LearnerDashboardScreenState
                     );
                   },
                 ),
-                const SizedBox(width: 10),
                 GhostButton(
                   label: 'Change password',
                   compact: true,
@@ -577,22 +609,20 @@ class _LearnerDashboardScreenState
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
-                'Your password is changed through the configured authentication service. The current password is verified server-side.',
+                'Your password is changed through the configured authentication service.',
                 style: TextStyle(fontSize: 13, color: AppColors.muted),
               ),
               const SizedBox(height: 14),
               TextFormField(
                 controller: current,
                 obscureText: true,
-                decoration: const InputDecoration(
-                    labelText: 'Current password *'),
+                decoration:
+                    const InputDecoration(labelText: 'Current password *'),
                 validator: (v) {
                   if (v == null || v.isEmpty) {
                     return 'Enter your current password';
                   }
-                  if (v.length < 8) {
-                    return 'Use at least 8 characters';
-                  }
+                  if (v.length < 8) return 'Use at least 8 characters';
                   return null;
                 },
               ),
@@ -600,18 +630,11 @@ class _LearnerDashboardScreenState
               TextFormField(
                 controller: next,
                 obscureText: true,
-                decoration:
-                    const InputDecoration(labelText: 'New password *'),
+                decoration: const InputDecoration(labelText: 'New password *'),
                 validator: (v) {
-                  if (v == null || v.isEmpty) {
-                    return 'Enter a new password';
-                  }
-                  if (v.length < 8) {
-                    return 'Use at least 8 characters';
-                  }
-                  if (v == current.text) {
-                    return 'Pick a different password';
-                  }
+                  if (v == null || v.isEmpty) return 'Enter a new password';
+                  if (v.length < 8) return 'Use at least 8 characters';
+                  if (v == current.text) return 'Pick a different password';
                   return null;
                 },
               ),
@@ -631,7 +654,7 @@ class _LearnerDashboardScreenState
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                       content: Text(
-                          'Password change needs backend configuration. See README → Setup.')),
+                          'Password change requires a configured Supabase backend.')),
                 );
                 return;
               }
@@ -654,40 +677,52 @@ class _LearnerDashboardScreenState
     );
   }
 
-  Widget _ordersPanel(AppState state) {    return Panel(
+  Widget _ordersPanel(List<Order> orders) {
+    return Panel(
       title: 'My orders',
       trailing: TextButton(
         onPressed: () => Navigator.pushNamed(context, '/orders'),
         child: const Text('View all'),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
-          columns: const [
-            DataColumn(label: Text('Order')),
-            DataColumn(label: Text('Date')),
-            DataColumn(label: Text('Items')),
-            DataColumn(label: Text('Amount')),
-            DataColumn(label: Text('Status')),
-          ],
-          rows: [
-            for (final o in state.orders)
-              DataRow(cells: [
-                DataCell(Text(o['id']!,
-                    style: const TextStyle(fontWeight: FontWeight.w700))),
-                DataCell(Text(o['date']!)),
-                DataCell(SizedBox(
-                    width: 320, child: Text(o['items']!, maxLines: 1))),
-                DataCell(Text(o['amount']!)),
-                DataCell(Tag(
-                    label: o['status']!,
-                    color: o['status'] == 'Paid'
-                        ? AppColors.success
-                        : AppColors.indigo)),
-              ]),
-          ],
-        ),
-      ),
+      child: orders.isEmpty
+          ? const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Text(
+                'No orders recorded yet.',
+                style: TextStyle(color: AppColors.muted),
+              ),
+            )
+          : SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                columns: const [
+                  DataColumn(label: Text('Order')),
+                  DataColumn(label: Text('Date')),
+                  DataColumn(label: Text('Items')),
+                  DataColumn(label: Text('Amount')),
+                  DataColumn(label: Text('Status')),
+                ],
+                rows: [
+                  for (final o in orders.take(5))
+                    DataRow(cells: [
+                      DataCell(Text(o.displayId,
+                          style: const TextStyle(fontWeight: FontWeight.w700))),
+                      DataCell(Text(o.date)),
+                      DataCell(SizedBox(
+                          width: 320,
+                          child: Text(o.items,
+                              maxLines: 1, overflow: TextOverflow.ellipsis))),
+                      DataCell(Text(o.amountLabel)),
+                      DataCell(Tag(
+                          label: OrderStatus.label(o.status),
+                          color: o.status == OrderStatus.paid ||
+                                  o.status == OrderStatus.fulfilled
+                              ? AppColors.success
+                              : AppColors.indigo)),
+                    ]),
+                ],
+              ),
+            ),
     );
   }
 }

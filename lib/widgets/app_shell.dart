@@ -1,8 +1,9 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../data/brand_data.dart';
+import '../main.dart' show BackendStatusBanner;
 import '../repositories/auth_repository.dart';
 import '../state/auth_controller.dart';
 import '../state/cart_provider.dart';
@@ -75,6 +76,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const BackendStatusBanner(),
             widget.child,
             if (widget.showFooter) const AppFooter(),
           ],

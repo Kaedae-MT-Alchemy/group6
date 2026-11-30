@@ -28,7 +28,8 @@ class UserProfile {
   /// Route this role should land on after sign-in.
   String get homeRoute => switch (role) {
         'administrator' => '/admin',
-        'employer' || 'trainer' => '/employer',
+        'trainer' => '/trainer',
+        'employer' => '/employer',
         _ => '/dashboard',
       };
 

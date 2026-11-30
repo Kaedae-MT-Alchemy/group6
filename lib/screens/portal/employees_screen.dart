@@ -1,24 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../state/app_state.dart';
+import '../../data/models.dart';
+import '../../state/portal_providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/portal_shell.dart';
 import 'employer_dashboard_screen.dart';
 
-class EmployeesScreen extends StatefulWidget {
+class EmployeesScreen extends ConsumerStatefulWidget {
   const EmployeesScreen({super.key});
 
   @override
-  State<EmployeesScreen> createState() => _EmployeesScreenState();
+  ConsumerState<EmployeesScreen> createState() => _EmployeesScreenState();
 }
 
-class _EmployeesScreenState extends State<EmployeesScreen> {
+class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _email = TextEditingController();
   String _dept = 'Human Resources';
   String _role = 'Learner';
+  bool _submitting = false;
 
   static const _departments = [
     'Human Resources',
@@ -36,36 +39,48 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
     super.dispose();
   }
 
-  void _add() {
-    if (!_formKey.currentState!.validate()) return;
-    final state = AppState.instance;
-    if (state.roster
-        .any((e) => e.email.toLowerCase() == _email.text.trim().toLowerCase())) {
+  Future<void> _add() async {
+    if (!_formKey.currentState!.validate() || _submitting) return;
+    final roster = ref.read(employerPortalProvider).roster;
+    final email = _email.text.trim();
+    if (roster.any((e) => e.email.toLowerCase() == email.toLowerCase())) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('That email is already on the roster')),
+        const SnackBar(content: Text('That email is already on the roster')),
       );
       return;
     }
-    state.addEmployee(
-        _name.text.trim(), _dept, _email.text.trim(),
-        role: _role);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Invitation sent to ${_email.text.trim()}')),
+    setState(() => _submitting = true);
+    final res = await ref.read(employerPortalProvider.notifier).inviteEmployee(
+          name: _name.text.trim(),
+          email: email,
+          department: _dept,
+          role: _role,
+        );
+    if (!mounted) return;
+    setState(() => _submitting = false);
+    res.when(
+      success: (_) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Invitation recorded for $email')),
+        );
+        _name.clear();
+        _email.clear();
+      },
+      failure: (f) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(f.message)));
+      },
     );
-    _name.clear();
-    _email.clear();
-    _formKey.currentState!.reset();
   }
 
-  void _confirmRemove(String name, String email) {
+  void _confirmRemove(Employee emp) {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('Remove employee?'),
         content: Text(
-          '$name will be removed from the roster and excluded from reports. This only affects this prototype session.',
+          '${emp.name} will be removed from the organisation roster and excluded from future reports.',
           style: const TextStyle(height: 1.6),
         ),
         actions: [
@@ -75,11 +90,18 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-            onPressed: () {
-              AppState.instance.removeEmployee(email);
+            onPressed: () async {
               Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('$name removed from the roster')),
+              final res = await ref
+                  .read(employerPortalProvider.notifier)
+                  .removeEmployee(emp);
+              if (!mounted) return;
+              res.when(
+                success: (_) => ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('${emp.name} removed from roster')),
+                ),
+                failure: (f) => ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text(f.message))),
               );
             },
             child: const Text('Remove'),
@@ -134,39 +156,51 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () {
-                final state = AppState.instance;
+              onPressed: () async {
                 final emailRe =
                     RegExp(r'^[\w\.\-]+@([\w\-]+\.)+[\w\-]{2,4}$');
+                final roster = ref.read(employerPortalProvider).roster;
                 var added = 0;
                 final problems = <String>[];
                 final lines = controller.text.split('\n');
                 for (var i = 0; i < lines.length; i++) {
                   final line = lines[i].trim();
                   if (line.isEmpty) continue;
-                  final parts =
-                      line.split(',').map((p) => p.trim()).toList();
+                  final parts = line.split(',').map((p) => p.trim()).toList();
                   if (parts.length != 3 ||
                       parts[0].isEmpty ||
                       !emailRe.hasMatch(parts[1]) ||
                       parts[2].isEmpty) {
-                    problems.add('Line ${i + 1}: expected “Name, email, Department”');
+                    problems.add(
+                        'Line ${i + 1}: expected “Name, email, Department”');
                     continue;
                   }
-                  if (state.roster.any((e) =>
-                      e.email.toLowerCase() == parts[1].toLowerCase())) {
+                  if (roster.any(
+                      (e) => e.email.toLowerCase() == parts[1].toLowerCase())) {
                     problems.add('Line ${i + 1}: already on the roster');
                     continue;
                   }
-                  state.addEmployee(parts[0], parts[2], parts[1]);
-                  added++;
+                  final res = await ref
+                      .read(employerPortalProvider.notifier)
+                      .inviteEmployee(
+                        name: parts[0],
+                        email: parts[1],
+                        department: parts[2],
+                      );
+                  if (res.isSuccess) {
+                    added++;
+                  } else {
+                    problems.add(
+                        'Line ${i + 1}: ${res.failureOrNull?.message ?? 'failed'}');
+                  }
                 }
                 if (added == 0 && problems.isEmpty) {
-                  setDialogState(() =>
-                      error = 'Paste at least one employee line first.');
+                  setDialogState(
+                      () => error = 'Paste at least one employee line first.');
                   return;
                 }
-                Navigator.pop(ctx);
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                       content: Text(problems.isEmpty
@@ -184,7 +218,8 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = AppState.instance;
+    final portal = ref.watch(employerPortalProvider);
+    final roster = portal.roster;
 
     return PortalShell(
       title: 'Employee management',
@@ -200,7 +235,8 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Send a learning invitation by email. The employee joins the roster below and appears in reports automatically.',
+                  const Text(
+                      'Invite an employee by email. They join the organisation roster and appear in reports.',
                       style: TextStyle(fontSize: 13.5, height: 1.6)),
                   const SizedBox(height: 18),
                   TextFormField(
@@ -219,7 +255,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                     keyboardType: TextInputType.emailAddress,
                     decoration: const InputDecoration(
                       labelText: 'Work email *',
-                      hintText: 'name@abcsdn.my',
+                      hintText: 'name@company.my',
                       prefixIcon: Icon(Icons.mail_outline_rounded),
                     ),
                     validator: (v) {
@@ -236,6 +272,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                   const SizedBox(height: 14),
                   DropdownButtonFormField<String>(
                     initialValue: _dept,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Department *',
                       prefixIcon: Icon(Icons.business_rounded),
@@ -249,12 +286,14 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                   const SizedBox(height: 14),
                   DropdownButtonFormField<String>(
                     initialValue: _role,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Role',
                       prefixIcon: Icon(Icons.badge_outlined),
                     ),
                     items: const [
-                      DropdownMenuItem(value: 'Learner', child: Text('Learner')),
+                      DropdownMenuItem(
+                          value: 'Learner', child: Text('Learner')),
                       DropdownMenuItem(
                           value: 'Department Lead',
                           child: Text('Department Lead')),
@@ -267,9 +306,9 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                     runSpacing: 12,
                     children: [
                       PrimaryButton(
-                        label: 'Add employee',
+                        label: _submitting ? 'Saving…' : 'Add employee',
                         icon: Icons.person_add_alt_1_rounded,
-                        onPressed: _add,
+                        onPressed: _submitting ? () {} : _add,
                       ),
                       GhostButton(
                         label: 'Bulk import CSV',
@@ -286,9 +325,8 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
           final table = Panel(
             title: 'Employees',
             trailing: Tag(
-                label: '${state.roster.length} active',
-                color: AppColors.success),
-            child: state.roster.isEmpty
+                label: '${roster.length} active', color: AppColors.success),
+            child: roster.isEmpty
                 ? const EmptyState(
                     icon: Icons.groups_outlined,
                     title: 'No employees yet',
@@ -306,7 +344,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                         DataColumn(label: Text('Action')),
                       ],
                       rows: [
-                        for (final e in state.roster)
+                        for (final e in roster)
                           DataRow(cells: [
                             DataCell(Row(
                               children: [
@@ -349,8 +387,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                                 ),
                                 IconButton(
                                   tooltip: 'Remove',
-                                  onPressed: () =>
-                                      _confirmRemove(e.name, e.email),
+                                  onPressed: () => _confirmRemove(e),
                                   icon: const Icon(Icons.delete_outline_rounded,
                                       size: 19, color: AppColors.danger),
                                 ),

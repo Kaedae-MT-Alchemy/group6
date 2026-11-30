@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../config/app_config.dart';
 import '../core/backend.dart';
 import '../core/local_cache.dart';
 import '../core/result.dart';
@@ -56,7 +57,11 @@ class CourseRepository {
             fallback: 'Could not load courses. Pull to retry.'));
       }
     }
-    // Unconfigured: serve bundled demo catalogue (clearly sample data).
+    if (AppConfig.isProduction) {
+      return const Failure(AppFailure.unconfigured(
+          'Catalogue unavailable — backend configuration is missing.'));
+    }
+    // Non-production unconfigured fallback: serve bundled demo catalogue.
     return Success(Content.courses);
   }
 
@@ -105,6 +110,10 @@ class ProductRepository {
         return Failure(AppFailure.fromObject(e,
             fallback: 'Could not load products.'));
       }
+    }
+    if (AppConfig.isProduction) {
+      return const Failure(AppFailure.unconfigured(
+          'Storefront unavailable — backend configuration is missing.'));
     }
     return Success(Content.products);
   }

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../config/app_config.dart';
 import '../core/backend.dart';
 import '../core/result.dart';
 import '../data/models.dart';
@@ -71,6 +72,7 @@ class OrderRepository {
     required double tax,
     required double discount,
     required double total,
+    String? idempotencyKey,
   }) async {
     if (!Backend.isConfigured) {
       return const Failure(AppFailure.unconfigured());
@@ -79,19 +81,19 @@ class OrderRepository {
       return const Failure(AppFailure('Your cart is empty.', code: 'validation'));
     }
     try {
-      // Server re-validates stock and pricing before insert.
+      // Server re-validates stock, coupons, and pricing before insert.
       final payload = {
-        'customer_name': customerName.trim(),
-        'customer_email': customerEmail.trim(),
-        'coupon_code': couponCode,
-        'subtotal': subtotal,
-        'shipping': shipping,
-        'tax': tax,
-        'discount': discount,
-        'amount': total,
-        'currency': 'MYR',
-        'status': OrderStatus.pending,
-        'lines': [
+        'p_customer_name': customerName.trim(),
+        'p_customer_email': customerEmail.trim(),
+        'p_coupon_code': couponCode,
+        'p_subtotal': subtotal,
+        'p_shipping': shipping,
+        'p_tax': tax,
+        'p_discount': discount,
+        'p_amount': total,
+        'p_currency': 'MYR',
+        'p_status': OrderStatus.pending,
+        'p_lines': [
           for (final l in lines)
             {
               'product_id': l.product.id,
@@ -101,6 +103,8 @@ class OrderRepository {
               'price': l.product.price,
             },
         ],
+        if (idempotencyKey != null && idempotencyKey.isNotEmpty)
+          'p_idempotency_key': idempotencyKey,
       };
       final row = await Backend.client.rpc('create_order', params: payload);
       if (row is Map<String, dynamic>) {
@@ -111,6 +115,34 @@ class OrderRepository {
     } on Exception catch (e) {
       return Failure(
           AppFailure.fromObject(e, fallback: 'Could not create your order.'));
+    }
+  }
+
+  /// Sandbox-only payment completion (blocked when PAYMENT_SANDBOX=false or
+  /// disabled on the server). Live payments must complete via webhook only.
+  Future<Result<Order>> recordSandboxPayment(
+    String orderId, {
+    String outcome = OrderStatus.paid,
+  }) async {
+    if (!Backend.isConfigured) return const Failure(AppFailure.unconfigured());
+    if (!AppConfig.paymentSandbox || AppConfig.isProduction) {
+      return const Failure(AppFailure(
+          'Sandbox payment is disabled in this environment.',
+          code: 'forbidden'));
+    }
+    try {
+      final row = await Backend.client.rpc('record_sandbox_payment', params: {
+        'p_order_id': orderId,
+        'p_outcome': outcome,
+      });
+      if (row is Map<String, dynamic>) {
+        return Success(Order.fromJson(row));
+      }
+      return const Failure(
+          AppFailure('Could not record sandbox payment result.'));
+    } on Exception catch (e) {
+      return Failure(
+          AppFailure.fromObject(e, fallback: 'Sandbox payment failed.'));
     }
   }
 
@@ -224,6 +256,18 @@ class DigitalLibraryRepository {
         return const Failure(AppFailure.unauthorized(
             'You do not own this download.'));
       }
+      try {
+        final fnRes = await Backend.client.functions.invoke(
+          'signed-download',
+          body: {'entitlementId': entitlementId},
+        );
+        final data = fnRes.data;
+        if (data is Map && data['url'] != null && '${data['url']}'.isNotEmpty) {
+          return Success('${data['url']}');
+        }
+      } on Exception {
+        // Fall through to SQL RPC check if Edge Function is not deployed yet.
+      }
       final row = await Backend.client.rpc(
         'signed_download_url',
         params: {'p_entitlement_id': entitlementId},
@@ -231,7 +275,7 @@ class DigitalLibraryRepository {
       final url = row is Map ? row['url']?.toString() : row?.toString();
       if (url == null || url.isEmpty) {
         return const Failure(AppFailure(
-            'Download links are not configured on the server.',
+            'Download links require the signed-download Edge Function and storage bucket.',
             code: 'unconfigured'));
       }
       return Success(url);
