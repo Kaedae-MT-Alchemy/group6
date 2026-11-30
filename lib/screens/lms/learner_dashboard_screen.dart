@@ -1,22 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/backend.dart';
 import '../../data/brand_data.dart';
 import '../../data/models.dart';
 import '../../data/reporting.dart';
 import '../../state/app_state.dart';
+import '../../state/auth_controller.dart';
+import '../../state/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/portal_shell.dart';
 
-class LearnerDashboardScreen extends StatefulWidget {
+class LearnerDashboardScreen extends ConsumerStatefulWidget {
   const LearnerDashboardScreen({super.key});
 
   @override
-  State<LearnerDashboardScreen> createState() => _LearnerDashboardScreenState();
+  ConsumerState<LearnerDashboardScreen> createState() =>
+      _LearnerDashboardScreenState();
 }
 
-class _LearnerDashboardScreenState extends State<LearnerDashboardScreen> {
+class _LearnerDashboardScreenState
+    extends ConsumerState<LearnerDashboardScreen> {
   late final TextEditingController _name;
   late final TextEditingController _email;
   final _profileKey = GlobalKey<FormState>();
@@ -24,9 +30,13 @@ class _LearnerDashboardScreenState extends State<LearnerDashboardScreen> {
   @override
   void initState() {
     super.initState();
-    _name = TextEditingController(text: AppState.instance.userName ?? 'Learner');
+    final profile = ref.read(userProfileProvider).valueOrNull;
+    _name = TextEditingController(
+        text: profile?.displayName ??
+            AppState.instance.userName ??
+            'Learner');
     _email = TextEditingController(
-        text: 'learner@mtalchemy.my');
+        text: profile?.email ?? 'learner@mtalchemy.my');
   }
 
   @override
@@ -515,15 +525,27 @@ class _LearnerDashboardScreenState extends State<LearnerDashboardScreen> {
                 PrimaryButton(
                   label: 'Save changes',
                   compact: true,
-                  onPressed: () {
-                    if (_profileKey.currentState!.validate()) {
-                      AppState.instance.signIn(
-                          name: _name.text.trim(),
-                          role: AppState.instance.userRole);
+                  onPressed: () async {
+                    if (!_profileKey.currentState!.validate()) return;
+                    if (!Backend.isConfigured) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Profile updated')),
+                        const SnackBar(
+                            content: Text(
+                                'Profile updates need backend configuration. See README → Setup.')),
                       );
+                      return;
                     }
+                    final result = await ref
+                        .read(authControllerProvider)
+                        .updateDisplayName(_name.text.trim());
+                    if (!context.mounted) return;
+                    result.when(
+                      success: (_) => ScaffoldMessenger.of(context)
+                          .showSnackBar(
+                              const SnackBar(content: Text('Profile updated'))),
+                      failure: (f) => ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(f.message))),
+                    );
                   },
                 ),
                 const SizedBox(width: 10),
@@ -555,7 +577,7 @@ class _LearnerDashboardScreenState extends State<LearnerDashboardScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
-                'Prototype build: passwords are simulated — any 8+ character password is accepted and nothing leaves this device.',
+                'Your password is changed through the configured authentication service. The current password is verified server-side.',
                 style: TextStyle(fontSize: 13, color: AppColors.muted),
               ),
               const SizedBox(height: 14),
@@ -602,12 +624,27 @@ class _LearnerDashboardScreenState extends State<LearnerDashboardScreen> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () {
+            onPressed: () async {
               if (!formKey.currentState!.validate()) return;
+              if (!Backend.isConfigured) {
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                      content: Text(
+                          'Password change needs backend configuration. See README → Setup.')),
+                );
+                return;
+              }
+              final result = await ref
+                  .read(authControllerProvider)
+                  .updatePassword(next.text);
+              if (!ctx.mounted) return;
               Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                    content: Text('Password updated (prototype)')),
+              result.when(
+                success: (_) => ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Password updated'))),
+                failure: (f) => ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text(f.message))),
               );
             },
             child: const Text('Update'),

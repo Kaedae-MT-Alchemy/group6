@@ -1,18 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../state/app_state.dart';
+import '../../core/backend.dart';
+import '../../core/result.dart';
+import '../../repositories/auth_repository.dart';
+import '../../state/auth_controller.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
-class RegisterScreen extends StatefulWidget {
+class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
 
   @override
-  State<RegisterScreen> createState() => _RegisterScreenState();
+  ConsumerState<RegisterScreen> createState() => _RegisterScreenState();
 }
 
-class _RegisterScreenState extends State<RegisterScreen> {
+class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
 
   String _accountType = 'Individual';
@@ -28,6 +32,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String? _industry;
   final List<String> _interests = [];
   bool _obscure = true;
+  bool _busy = false;
+  String? _error;
+  bool _consent = false;
 
   static const _countries = ['Malaysia', 'Singapore', 'Indonesia', 'Thailand', 'Brunei', 'Other'];
   static const _industries = ['Technology', 'Manufacturing', 'Financial Services', 'Education', 'Healthcare', 'Government', 'Other'];
@@ -53,40 +60,75 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (!_consent) {
+      setState(() => _error = 'Please consent to the privacy notice to continue.');
+      return;
+    }
+    if (!Backend.isConfigured) {
+      setState(() => _error =
+          'Backend is not configured — registration is unavailable. See README → Setup.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     final isOrg = _accountType == 'Organization';
-    final displayName = isOrg
-        ? _contact.text.trim()
-        : _name.text.trim();
-    final role = isOrg ? 'Employer' : 'Individual Learner';
-    final route = isOrg ? '/employer' : '/dashboard';
-    AppState.instance.signIn(name: displayName, role: role);
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.check_circle_rounded, color: AppColors.success),
-            SizedBox(width: 10),
-            Text('Account created'),
-          ],
-        ),
-        content: Text(
-          isOrg
-              ? 'Welcome, $displayName! Your organization workspace is ready — invite employees and assign courses.'
-              : 'Welcome, $displayName! Your learner account is ready — pick up a course from the Learning Hub.',
-          style: const TextStyle(height: 1.6),
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pushNamedAndRemoveUntil(
-                context, route, (r) => false),
-            child: const Text('Continue'),
+    final displayName = isOrg ? _contact.text.trim() : _name.text.trim();
+    final role = isOrg ? 'employer' : 'learner';
+
+    final Result<UserProfile> result =
+        await ref.read(authControllerProvider).signUp(
+              email: _email.text.trim(),
+              password: _password.text,
+              displayName: displayName,
+              role: role,
+              organizationName: isOrg ? _orgName.text.trim() : null,
+            );
+    if (!mounted) return;
+    result.when(
+      success: (profile) {
+        setState(() => _busy = false);
+        final needsConfirm = !profile.emailVerified;
+        showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: Row(
+              children: [
+                Icon(
+                  needsConfirm ? Icons.mark_email_read_outlined : Icons.check_circle_rounded,
+                  color: needsConfirm ? AppColors.warning : AppColors.success,
+                ),
+                const SizedBox(width: 10),
+                Text(needsConfirm ? 'Confirm your email' : 'Account created'),
+              ],
+            ),
+            content: Text(
+              needsConfirm
+                  ? 'We sent a confirmation link to ${profile.email}. Open it, then sign in.'
+                  : 'Welcome, ${profile.displayName}! Your account is ready.',
+              style: const TextStyle(height: 1.6),
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pushNamedAndRemoveUntil(
+                    context, '/login', (r) => false),
+                child: Text(needsConfirm ? 'Go to sign in' : 'Continue'),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
+      failure: (f) {
+        setState(() {
+          _busy = false;
+          _error = f.message;
+        });
+      },
     );
   }
 
@@ -462,16 +504,34 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                 ],
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
+              CheckboxListTile(
+                value: _consent,
+                onChanged: (v) => setState(() => _consent = v ?? false),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  'I agree to the privacy notice — my details are stored to create this account and provide the service (PDPA).',
+                  style: TextStyle(fontSize: 13, height: 1.45),
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: const TextStyle(color: AppColors.danger, fontSize: 13),
+                ),
+              ],
+              const SizedBox(height: 16),
               Wrap(
                 spacing: 14,
                 runSpacing: 12,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   PrimaryButton(
-                    label: 'Create account',
+                    label: _busy ? 'Creating account…' : 'Create account',
                     icon: Icons.arrow_forward_rounded,
-                    onPressed: _submit,
+                    onPressed: _busy ? null : _submit,
                   ),
                   TextButton(
                     onPressed: () =>
@@ -481,9 +541,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Prototype note: accounts are stored in memory only — no data leaves this device.',
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              Text(
+                Backend.isConfigured
+                    ? 'Accounts are created securely via the configured authentication provider. A confirmation email is sent when email delivery is configured.'
+                    : 'Backend not configured — registration is disabled until SUPABASE_URL and SUPABASE_ANON_KEY are set. See README → Setup.',
+                style: const TextStyle(fontSize: 12, color: AppColors.muted),
               ),
             ],
           ),

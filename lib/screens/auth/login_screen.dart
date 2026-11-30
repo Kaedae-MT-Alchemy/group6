@@ -1,31 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../state/app_state.dart';
+import '../../config/app_config.dart';
+import '../../core/backend.dart';
+import '../../core/result.dart';
+import '../../repositories/auth_repository.dart';
+import '../../state/auth_controller.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
-class LoginScreen extends StatefulWidget {
+class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
-  String _role = 'Individual Learner';
   bool _obscure = true;
-  bool _remember = true;
-
-  static const _roles = [
-    'Individual Learner',
-    'Employer',
-    'Trainer',
-    'Administrator',
-  ];
+  bool _busy = false;
+  String? _error;
+  String? _notice;
 
   @override
   void dispose() {
@@ -34,10 +33,74 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _forgotPassword(BuildContext context) {
+  String get _nextRoute {
+    final args = ModalRoute.of(context)?.settings.arguments;
+    if (args is Map && args['next'] is String) {
+      final next = args['next'] as String;
+      if (next.isNotEmpty && next.startsWith('/')) return next;
+    }
+    // Also support /login?next=… via route name parsing.
+    final name = ModalRoute.of(context)?.settings.name ?? '';
+    final q = name.indexOf('?next=');
+    if (q >= 0) {
+      final next = Uri.decodeComponent(name.substring(q + 6));
+      if (next.startsWith('/')) return next;
+    }
+    return '';
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    final controller = ref.read(authControllerProvider);
+    if (!controller.isConfigured) {
+      setState(() {
+        _busy = false;
+        _error =
+            'Backend is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY, then rebuild. See README → Setup.';
+      });
+      return;
+    }
+    final Result<UserProfile> result = await controller.signIn(
+      email: _email.text,
+      password: _password.text,
+    );
+    if (!mounted) return;
+    result.when(
+      success: (profile) {
+        setState(() {
+          _busy = false;
+          _notice = 'Signed in as ${profile.displayName}';
+        });
+        final next = _nextRoute;
+        final route = next.isNotEmpty ? next : profile.homeRoute;
+        Navigator.pushNamedAndRemoveUntil(context, route, (r) => false);
+      },
+      failure: (f) {
+        setState(() {
+          _busy = false;
+          _error = f.message;
+        });
+      },
+    );
+  }
+
+  Future<void> _forgotPassword() async {
     final controller = TextEditingController(text: _email.text);
     final key = GlobalKey<FormState>();
-    showDialog<void>(
+    if (!ref.read(authControllerProvider).isConfigured) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content:
+                Text('Password reset needs backend configuration. See README.')),
+      );
+      return;
+    }
+    await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -49,7 +112,7 @@ class _LoginScreenState extends State<LoginScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Prototype build: no email is sent. Enter your account email to simulate the reset flow.',
+                'Enter your account email. A reset link is sent only if the email service is configured on the server.',
                 style: TextStyle(fontSize: 13, color: AppColors.muted),
               ),
               const SizedBox(height: 14),
@@ -80,13 +143,25 @@ class _LoginScreenState extends State<LoginScreen> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () {
+            onPressed: () async {
               if (!key.currentState!.validate()) return;
+              final res = await ref
+                  .read(authControllerProvider)
+                  .sendPasswordReset(controller.text.trim());
+              if (!ctx.mounted) return;
               Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                    content: Text(
-                        'Reset link sent to ${controller.text.trim()} (simulated)')),
+              res.when(
+                success: (_) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                        content: Text(
+                            'If that account exists, a reset link was sent to ${controller.text.trim()}.')),
+                  );
+                },
+                failure: (f) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text(f.message)));
+                },
               );
             },
             child: const Text('Send reset link'),
@@ -96,30 +171,10 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  void _submit() {    if (!_formKey.currentState!.validate()) return;
-    final name = _email.text.split('@').first.replaceAll('.', ' ');
-    final pretty = name
-        .split(' ')
-        .map((w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}')
-        .join(' ');
-    AppState.instance.signIn(name: pretty, role: _role);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Login Success — Welcome, $pretty')),
-    );
-
-    final route = switch (_role) {
-      'Employer' => '/employer',
-      'Administrator' => '/admin',
-      'Trainer' => '/employer',
-      _ => '/dashboard',
-    };
-    Navigator.pushNamedAndRemoveUntil(context, route, (r) => false);
-  }
-
   @override
   Widget build(BuildContext context) {
     final narrow = isMobile(context);
+    final configured = Backend.isConfigured;
 
     return Container(
       width: double.infinity,
@@ -143,13 +198,13 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             clipBehavior: Clip.antiAlias,
             child: narrow
-                ? Column(children: [_visual(), _form()])
+                ? Column(children: [_visual(), _form(configured)])
                 : IntrinsicHeight(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(flex: 6, child: _visual()),
-                        Expanded(flex: 6, child: _form()),
+                        Expanded(flex: 6, child: _form(configured)),
                       ],
                     ),
                   ),
@@ -201,23 +256,23 @@ class _LoginScreenState extends State<LoginScreen> {
               color: Colors.white.withValues(alpha: .12),
               borderRadius: BorderRadius.circular(16),
             ),
-            child: const Column(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Demo accounts',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14)),
-                SizedBox(height: 10),
-                Text('Individual → learner@mtalchemy.my',
-                    style: TextStyle(color: Colors.white70, fontSize: 13)),
-                Text('Employer → hr@abcsdn.my',
-                    style: TextStyle(color: Colors.white70, fontSize: 13)),
-                Text('Admin → admin@mtalchemy.my',
-                    style: TextStyle(color: Colors.white70, fontSize: 13)),
-                Text('Password → any 8+ characters',
-                    style: TextStyle(color: Colors.white70, fontSize: 13)),
+                Text(
+                  Backend.isConfigured ? 'Your account' : 'Setup required',
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  Backend.isConfigured
+                      ? 'Roles (learner, employer, administrator) are assigned server-side and cannot be chosen here.'
+                      : 'Set SUPABASE_URL and SUPABASE_ANON_KEY to enable sign-in. No password is accepted until the backend is configured.',
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
               ],
             ),
           ),
@@ -233,7 +288,7 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _form() {
+  Widget _form(bool configured) {
     return Padding(
       padding: const EdgeInsets.all(34),
       child: Form(
@@ -247,36 +302,31 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 6),
             const Text('Access your MT Alchemy account.',
                 style: TextStyle(fontSize: 14)),
-            const SizedBox(height: 26),
-            const Text('Sign in as',
-                style: TextStyle(
-                    fontWeight: FontWeight.w700, fontSize: 13.5)),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final r in _roles)
-                  ChoiceChip(
-                    label: Text(r),
-                    selected: _role == r,
-                    selectedColor: AppColors.deepBlue,
-                    labelStyle: TextStyle(
-                      color: _role == r ? Colors.white : AppColors.ink,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    onSelected: (_) => setState(() => _role = r),
-                  ),
-              ],
-            ),
+            if (!configured) ...[
+              const SizedBox(height: 18),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.softYellow.withValues(alpha: .25),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.warning),
+                ),
+                child: const Text(
+                  'Backend not configured — sign-in is unavailable. Configure Supabase (README → Setup) to enable real authentication.',
+                  style: TextStyle(fontSize: 13, height: 1.5),
+                ),
+              ),
+            ],
             const SizedBox(height: 24),
             const Text('Email address',
-                style: TextStyle(
-                    fontWeight: FontWeight.w700, fontSize: 13.5)),
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
             const SizedBox(height: 8),
             TextFormField(
               controller: _email,
+              enabled: configured && !_busy,
               keyboardType: TextInputType.emailAddress,
+              autofillHints: const [AutofillHints.email],
               decoration: const InputDecoration(
                 hintText: 'you@example.com',
                 prefixIcon: Icon(Icons.mail_outline_rounded),
@@ -294,12 +344,13 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 18),
             const Text('Password',
-                style: TextStyle(
-                    fontWeight: FontWeight.w700, fontSize: 13.5)),
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
             const SizedBox(height: 8),
             TextFormField(
               controller: _password,
+              enabled: configured && !_busy,
               obscureText: _obscure,
+              autofillHints: const [AutofillHints.password],
               decoration: InputDecoration(
                 hintText: 'Enter your password',
                 prefixIcon: const Icon(Icons.lock_outline_rounded),
@@ -320,25 +371,33 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 12),
             Row(
               children: [
-                Checkbox(
-                  value: _remember,
-                  onChanged: (v) => setState(() => _remember = v ?? false),
-                ),
-                const Text('Remember me',
-                    style: TextStyle(fontSize: 13.5)),
                 const Spacer(),
                 TextButton(
-                  onPressed: () => _forgotPassword(context),
+                  onPressed: configured && !_busy ? _forgotPassword : null,
                   child: const Text('Forgot password?'),
                 ),
               ],
             ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                style: const TextStyle(color: AppColors.danger, fontSize: 13),
+              ),
+            ],
+            if (_notice != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _notice!,
+                style: const TextStyle(color: AppColors.success, fontSize: 13),
+              ),
+            ],
             const SizedBox(height: 14),
             PrimaryButton(
-              label: 'Sign in',
+              label: _busy ? 'Signing in…' : 'Sign in',
               icon: Icons.login_rounded,
               wide: true,
-              onPressed: _submit,
+              onPressed: configured && !_busy ? _submit : null,
             ),
             const SizedBox(height: 16),
             Center(
@@ -348,14 +407,16 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: const Text('New here? Create an account'),
               ),
             ),
-            const SizedBox(height: 8),
-            const Center(
-              child: Text(
-                'Prototype build: sign-in is simulated — accounts stay in memory on this device.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+            if (AppConfig.appEnv != 'production') ...[
+              const SizedBox(height: 8),
+              const Center(
+                child: Text(
+                  'Roles are loaded from the server after sign-in.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),

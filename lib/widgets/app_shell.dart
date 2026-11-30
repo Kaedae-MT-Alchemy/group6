@@ -1,18 +1,23 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../data/brand_data.dart';
-import '../state/app_state.dart';
+import '../repositories/auth_repository.dart';
+import '../state/auth_controller.dart';
+import '../state/cart_provider.dart';
+import '../state/providers.dart';
 import '../theme/app_theme.dart';
 import '../utils/contact_links.dart';
 import 'app_logo.dart';
 import 'common.dart';
 
 /// Public site chrome: adaptive top navigation (AppBar + Drawer) and footer.
-class AppShell extends StatefulWidget {
+class AppShell extends ConsumerStatefulWidget {
   final Widget child;
   final String route;
   final bool showFooter;
+
   const AppShell({
     super.key,
     required this.child,
@@ -21,10 +26,10 @@ class AppShell extends StatefulWidget {
   });
 
   @override
-  State<AppShell> createState() => _AppShellState();
+  ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends ConsumerState<AppShell> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   void _go(String route) {
@@ -32,21 +37,36 @@ class _AppShellState extends State<AppShell> {
     Navigator.pushNamed(context, route);
   }
 
+  Future<void> _signOut() async {
+    await ref.read(authControllerProvider).signOut();
+    if (mounted) Navigator.pushNamedAndRemoveUntil(context, '/', (r) => false);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final state = AppState.instance;
+    final profile = ref.watch(userProfileProvider).valueOrNull;
     final wide = !isMobile(context);
+    final cartCount = ref.watch(cartProvider.select((c) => c.cartCount));
 
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: AppColors.bg,
-      drawer: wide ? null : _MobileDrawer(onGo: _go),
+      drawer: wide
+          ? null
+          : _MobileDrawer(
+              onGo: _go,
+              onSignOut: _signOut,
+              profile: profile,
+              cartCount: cartCount,
+            ),
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(72),
         child: _TopBar(
           route: widget.route,
-          state: state,
+          profile: profile,
           wide: wide,
+          cartCount: cartCount,
+          onSignOut: _signOut,
           onMenu: () => _scaffoldKey.currentState?.openDrawer(),
           onGo: _go,
         ),
@@ -66,15 +86,19 @@ class _AppShellState extends State<AppShell> {
 
 class _TopBar extends StatelessWidget {
   final String route;
-  final AppState state;
+  final UserProfile? profile;
   final bool wide;
+  final int cartCount;
+  final VoidCallback onSignOut;
   final VoidCallback onMenu;
   final ValueChanged<String> onGo;
 
   const _TopBar({
     required this.route,
-    required this.state,
+    required this.profile,
     required this.wide,
+    required this.cartCount,
+    required this.onSignOut,
     required this.onMenu,
     required this.onGo,
   });
@@ -111,11 +135,12 @@ class _TopBar extends StatelessWidget {
               else
                 const Spacer(),
               const SizedBox(width: 12),
-              _CartButton(onGo: onGo, count: state.cartCount),
+              _CartButton(onGo: onGo, count: cartCount),
               const SizedBox(width: 8),
               if (wide) ...[
                 const SizedBox(width: 4),
-                _AccountButton(state: state, onGo: onGo),
+                _AccountButton(
+                    profile: profile, onGo: onGo, onSignOut: onSignOut),
               ] else
                 IconButton(
                   onPressed: onMenu,
@@ -133,7 +158,7 @@ class _TopBar extends StatelessWidget {
 class _Logo extends StatelessWidget {
   final VoidCallback? onTap;
   final bool compact;
-  const _Logo({required this.onTap, this.compact = false});
+  const _Logo({required this.onTap, required this.compact});
 
   @override
   Widget build(BuildContext context) {
@@ -246,24 +271,29 @@ class _CartButton extends StatelessWidget {
 }
 
 class _AccountButton extends StatelessWidget {
-  final AppState state;
+  final UserProfile? profile;
   final ValueChanged<String> onGo;
-  const _AccountButton({required this.state, required this.onGo});
+  final VoidCallback onSignOut;
+  const _AccountButton({
+    required this.profile,
+    required this.onGo,
+    required this.onSignOut,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final signedIn = state.isSignedIn;
+    final signedIn = profile != null;
+    final displayName = profile?.displayName ?? '';
+    final roleLabel = profile?.role ?? '';
 
     return PopupMenuButton<String>(
-      tooltip: 'Account & demo roles',
+      tooltip: 'Account',
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       onSelected: (v) {
         if (v == 'signin') {
           onGo('/login');
         } else if (v == 'signout') {
-          state.signOut();
-        } else if (v.startsWith('role:')) {
-          state.switchRole(v.substring(5));
+          onSignOut();
         } else {
           onGo(v);
         }
@@ -282,7 +312,7 @@ class _AccountButton extends StatelessWidget {
           PopupMenuItem(
             enabled: false,
             child: Text(
-              '${state.userName} · ${state.userRole}',
+              '$displayName - $roleLabel',
               style: const TextStyle(
                   fontWeight: FontWeight.w700, color: AppColors.ink),
             ),
@@ -292,16 +322,6 @@ class _AccountButton extends StatelessWidget {
           const PopupMenuItem(
               value: '/employer', child: Text('Employer dashboard')),
           const PopupMenuItem(value: '/admin', child: Text('Admin portal')),
-          const PopupMenuDivider(),
-          const PopupMenuItem(value: 'role:Guest', child: Text('Demo as Guest')),
-          const PopupMenuItem(
-              value: 'role:Individual Learner',
-              child: Text('Demo as Individual')),
-          const PopupMenuItem(
-              value: 'role:Employer', child: Text('Demo as Employer')),
-          const PopupMenuItem(value: 'role:Trainer', child: Text('Demo as Trainer')),
-          const PopupMenuItem(
-              value: 'role:Administrator', child: Text('Demo as Admin')),
           const PopupMenuDivider(),
           const PopupMenuItem(
             value: 'signout',
@@ -324,7 +344,7 @@ class _AccountButton extends StatelessWidget {
             const Icon(Icons.person_rounded, size: 17, color: Colors.white),
             const SizedBox(width: 8),
             Text(
-              signedIn ? state.userName!.split(' ').first : 'Login / Register',
+              signedIn ? displayName.split(' ').first : 'Login / Register',
               style: const TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.w700,
@@ -342,11 +362,20 @@ class _AccountButton extends StatelessWidget {
 
 class _MobileDrawer extends StatelessWidget {
   final ValueChanged<String> onGo;
-  const _MobileDrawer({required this.onGo});
+  final VoidCallback onSignOut;
+  final UserProfile? profile;
+  final int cartCount;
+
+  const _MobileDrawer({
+    required this.onGo,
+    required this.onSignOut,
+    required this.profile,
+    required this.cartCount,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final state = AppState.instance;
+    final signedIn = profile != null;
     return Drawer(
       backgroundColor: AppColors.surface,
       child: SafeArea(
@@ -354,12 +383,13 @@ class _MobileDrawer extends StatelessWidget {
           padding: const EdgeInsets.all(18),
           children: [
             const SizedBox(height: 6),
-            _Logo(onTap: () {
+            _Logo(compact: false, onTap: () {
               Navigator.pop(context);
               onGo('/');
             }),
             const SizedBox(height: 18),
             const Divider(),
+            const SizedBox(height: 6),
             for (var i = 0; i < Brand.navLabels.length; i++)
               ListTile(
                 selected:
@@ -381,8 +411,8 @@ class _MobileDrawer extends StatelessWidget {
               leading: const Icon(Icons.shopping_bag_outlined),
               title: const Text('Cart',
                   style: TextStyle(fontWeight: FontWeight.w700)),
-              trailing: state.cartCount > 0
-                  ? Chip(label: Text('${state.cartCount}'))
+              trailing: cartCount > 0
+                  ? Chip(label: Text('$cartCount'))
                   : null,
               onTap: () {
                 Navigator.pop(context);
@@ -418,11 +448,15 @@ class _MobileDrawer extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             PrimaryButton(
-              label: state.isSignedIn ? 'Sign out' : 'Login / Register',
+              label: signedIn ? 'Sign out' : 'Login / Register',
               wide: true,
               onPressed: () {
                 Navigator.pop(context);
-                state.isSignedIn ? state.signOut() : onGo('/login');
+                if (signedIn) {
+                  onSignOut();
+                } else {
+                  onGo('/login');
+                }
               },
             ),
           ],
@@ -471,15 +505,13 @@ class AppFooter extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                        color: Colors.white.withValues(alpha: .35)),
+                    border: Border.all(color: Colors.white.withValues(alpha: .35)),
                   ),
                   child: const Text(
-                    'PROTOTYPE · SAMPLE DATA · NO REAL TRANSACTIONS',
+                    'PROTOTYPE - SAMPLE DATA - NO REAL TRANSACTIONS',
                     style: TextStyle(
                       color: AppColors.softYellow,
                       fontSize: 10,
@@ -492,14 +524,12 @@ class AppFooter extends StatelessWidget {
                 _ContactRow(
                     icon: Icons.mail_outline_rounded,
                     text: Brand.email,
-                    onTap: () =>
-                        ContactLinks.email(context, Brand.email)),
+                    onTap: () => ContactLinks.contact(context)),
                 const SizedBox(height: 8),
                 _ContactRow(
                     icon: Icons.phone_outlined,
                     text: Brand.phone,
-                    onTap: () =>
-                        ContactLinks.phone(context, Brand.phone)),
+                    onTap: () => ContactLinks.phone(context, Brand.phone)),
               ],
             );
 
@@ -510,8 +540,7 @@ class AppFooter extends StatelessWidget {
                 for (var i = 0; i < Brand.navLabels.length; i++)
                   _FooterLink(
                     label: Brand.navLabels[i],
-                    onTap: () =>
-                        Navigator.pushNamed(context, Brand.navRoutes[i]),
+                    onTap: () => Navigator.pushNamed(context, Brand.navRoutes[i]),
                   ),
               ],
             );

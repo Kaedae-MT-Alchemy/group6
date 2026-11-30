@@ -1,8 +1,13 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'package:mt_alchemy/data/models.dart';
+import 'package:mt_alchemy/repositories/order_repository.dart';
 import 'package:mt_alchemy/routes.dart';
+
+import 'package:mt_alchemy/state/providers.dart';
 
 /// Pumps every app route at mobile width. Any layout exception
 /// (overflow, unbounded constraints, missing args handling) fails
@@ -49,9 +54,14 @@ void main() {
 
     for (final r in routes) {
       await tester.pumpWidget(
-        MaterialApp(
-          onGenerateRoute: onGenerateRoute,
-          initialRoute: r,
+        ProviderScope(
+          overrides: [
+            cartRepositoryProvider.overrideWithValue(_FakeCartRepository()),
+          ],
+          child: MaterialApp(
+            onGenerateRoute: onGenerateRoute,
+            initialRoute: r,
+          ),
         ),
       );
       await tester.pump(const Duration(seconds: 2));
@@ -59,4 +69,17 @@ void main() {
       expect(err, isNull, reason: 'route $r');
     }
   });
+}
+
+class _FakeCartRepository extends CartRepository {
+  _FakeCartRepository() : super(cache: null);
+
+  @override
+  Future<List<CartLine>> load(List<Product> catalogue) async => const [];
+
+  @override
+  Future<void> save(List<CartLine> lines) async {}
+
+  @override
+  Future<void> clear() async {}
 }

@@ -1,18 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../state/app_state.dart';
+import '../../config/app_config.dart';
+import '../../core/backend.dart';
+import '../../state/cart_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
-class CheckoutScreen extends StatefulWidget {
+class CheckoutScreen extends ConsumerStatefulWidget {
   const CheckoutScreen({super.key});
 
   @override
-  State<CheckoutScreen> createState() => _CheckoutScreenState();
+  ConsumerState<CheckoutScreen> createState() => _CheckoutScreenState();
 }
 
-class _CheckoutScreenState extends State<CheckoutScreen> {
+class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _email = TextEditingController();
@@ -21,9 +24,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final _city = TextEditingController();
   final _state = TextEditingController();
   final _postcode = TextEditingController();
+  final _coupon = TextEditingController();
   String _country = 'Malaysia';
   String _payment = 'Card (Visa / Mastercard)';
   bool _processing = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -34,29 +39,47 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _city.dispose();
     _state.dispose();
     _postcode.dispose();
+    _coupon.dispose();
     super.dispose();
   }
 
-  bool get _needsShipping => AppState.instance.cart.any((l) => !l.product.isDigital);
-
-  void _pay() {
+  Future<void> _pay() async {
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _processing = true);
-    Future.delayed(const Duration(milliseconds: 1100), () {
-      if (!mounted) return;
-      setState(() => _processing = false);
-      final state = AppState.instance;
-      final total = state.checkout();
-      Navigator.pushReplacementNamed(context, '/confirmation',
-          arguments: total);
+    if (!Backend.isConfigured) {
+      setState(() => _error =
+          'Checkout is unavailable — backend and payment provider are not configured. No payment was taken. See README → Setup.');
+      return;
+    }
+    setState(() {
+      _processing = true;
+      _error = null;
     });
+    final result = await ref.read(cartProvider.notifier).checkout(
+          customerName: _name.text.trim(),
+          customerEmail: _email.text.trim(),
+          couponCode: _coupon.text.trim().isEmpty ? null : _coupon.text.trim(),
+        );
+    if (!mounted) return;
+    result.when(
+      success: (order) {
+        setState(() => _processing = false);
+        Navigator.pushReplacementNamed(context, '/confirmation',
+            arguments: order);
+      },
+      failure: (f) {
+        setState(() {
+          _processing = false;
+          _error = f.message;
+        });
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = AppState.instance;
+    final cart = ref.watch(cartProvider);
 
-    if (state.cart.isEmpty) {
+    if (cart.isEmpty && !_processing) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 70),
         child: EmptyState(
@@ -69,6 +92,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
       );
     }
+
+    final configured = Backend.isConfigured;
 
     return Padding(
       padding: const EdgeInsets.all(20),
@@ -84,12 +109,28 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const _StepLabel(
-                          n: '1', label: 'Customer information'),
+                      if (!configured) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: AppColors.softYellow.withValues(alpha: .3),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppColors.warning),
+                          ),
+                          child: const Text(
+                            'Payment not configured — you can review your order, but no payment can be taken. Configure Supabase and a payment provider (server-side) before enabling checkout.',
+                            style: TextStyle(fontSize: 13, height: 1.5),
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                      ],
+                      const _StepLabel(n: '1', label: 'Customer information'),
                       const SizedBox(height: 14),
                       _half([
                         TextFormField(
                           controller: _name,
+                          enabled: configured && !_processing,
                           decoration: const InputDecoration(
                               labelText: 'Full name *',
                               prefixIcon: Icon(Icons.person_outline_rounded)),
@@ -99,6 +140,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         ),
                         TextFormField(
                           controller: _email,
+                          enabled: configured && !_processing,
                           keyboardType: TextInputType.emailAddress,
                           decoration: const InputDecoration(
                               labelText: 'Email address *',
@@ -118,6 +160,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       const SizedBox(height: 16),
                       TextFormField(
                         controller: _phone,
+                        enabled: configured && !_processing,
                         keyboardType: TextInputType.phone,
                         decoration: const InputDecoration(
                             labelText: 'Phone number *',
@@ -137,39 +180,52 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       const SizedBox(height: 14),
                       TextFormField(
                         controller: _address,
+                        enabled: configured && !_processing,
                         decoration: const InputDecoration(
                             labelText: 'Address line *',
                             prefixIcon: Icon(Icons.home_outlined)),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Address is required'
-                            : null,
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) {
+                            return 'Address is required';
+                          }
+                          return null;
+                        },
                       ),
                       const SizedBox(height: 16),
                       _half([
                         TextFormField(
                           controller: _city,
+                          enabled: configured && !_processing,
                           decoration:
                               const InputDecoration(labelText: 'City *'),
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? 'City is required'
-                              : null,
+                          validator: (v) {
+                            if (v == null || v.trim().isEmpty) {
+                              return 'City is required';
+                            }
+                            return null;
+                          },
                         ),
                         TextFormField(
                           controller: _state,
+                          enabled: configured && !_processing,
                           decoration:
                               const InputDecoration(labelText: 'State *'),
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? 'State is required'
-                              : null,
+                          validator: (v) {
+                            if (v == null || v.trim().isEmpty) {
+                              return 'State is required';
+                            }
+                            return null;
+                          },
                         ),
                       ]),
                       const SizedBox(height: 16),
                       _half([
                         TextFormField(
                           controller: _postcode,
+                          enabled: configured && !_processing,
                           keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                              labelText: 'Postcode *'),
+                          decoration:
+                              const InputDecoration(labelText: 'Postcode *'),
                           validator: (v) {
                             if (v == null || v.trim().isEmpty) {
                               return 'Postcode is required';
@@ -182,8 +238,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         ),
                         DropdownButtonFormField<String>(
                           initialValue: _country,
-                          decoration:
-                              const InputDecoration(labelText: 'Country *'),
+                          decoration: const InputDecoration(
+                              labelText: 'Country *'),
                           items: const [
                             DropdownMenuItem(
                                 value: 'Malaysia', child: Text('Malaysia')),
@@ -198,11 +254,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       const SizedBox(height: 26),
                       _StepLabel(
                           n: '3',
-                          label: _needsShipping
+                          label: cart.hasPhysical
                               ? 'Shipping (physical items)'
                               : 'Shipping (not required)'),
                       const SizedBox(height: 14),
-                      if (_needsShipping)
+                      if (cart.hasPhysical)
                         Container(
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
@@ -211,7 +267,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             border: Border.all(color: AppColors.border),
                           ),
                           child: const Text(
-                            'Your order contains physical products — standard shipping of RM15 applies and a tracking number will be emailed after dispatch.',
+                            'Physical items ship at the sample standard rate of RM15.00. Live carrier rates are not configured — do not treat this as an accurate quote.',
                             style: TextStyle(fontSize: 13.5, height: 1.6),
                           ),
                         )
@@ -229,7 +285,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'All items are digital — nothing to ship. Files unlock instantly after payment.',
+                                  'All items are digital — nothing to ship. Files unlock after payment confirmation (when payments are configured).',
                                   style: TextStyle(fontSize: 13.5),
                                 ),
                               ),
@@ -238,6 +294,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         ),
                       const SizedBox(height: 26),
                       const _StepLabel(n: '4', label: 'Payment'),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _coupon,
+                        enabled: configured && !_processing,
+                        decoration: const InputDecoration(
+                          labelText: 'Coupon code (optional)',
+                          prefixIcon: Icon(Icons.local_offer_outlined),
+                        ),
+                      ),
                       const SizedBox(height: 14),
                       for (final m in const [
                         'Card (Visa / Mastercard)',
@@ -248,7 +313,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                           padding: const EdgeInsets.only(bottom: 10),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(12),
-                            onTap: () => setState(() => _payment = m),
+                            onTap: configured && !_processing
+                                ? () => setState(() => _payment = m)
+                                : null,
                             child: AnimatedContainer(
                               duration: 180.ms,
                               padding: const EdgeInsets.all(14),
@@ -270,7 +337,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                         ? Icons.credit_card_rounded
                                         : m.startsWith('FPX')
                                             ? Icons.account_balance_rounded
-                                            : Icons.account_balance_wallet_rounded,
+                                            : Icons
+                                                .account_balance_wallet_rounded,
                                     color: _payment == m
                                         ? AppColors.purple
                                         : AppColors.muted,
@@ -296,25 +364,44 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       const SizedBox(height: 10),
                       Row(
                         children: [
-                          const Icon(Icons.verified_user_outlined,
-                              size: 17, color: AppColors.success),
+                          Icon(
+                            configured
+                                ? Icons.verified_user_outlined
+                                : Icons.info_outline,
+                            size: 17,
+                            color: configured
+                                ? AppColors.success
+                                : AppColors.warning,
+                          ),
                           const SizedBox(width: 8),
-                          Text(
-                            'Payment states supported: Successful · Failed · Pending',
-                            style: TextStyle(
-                                fontSize: 12.5,
-                                color: AppColors.muted.withValues(alpha: 1)),
+                          Expanded(
+                            child: Text(
+                              configured
+                                  ? 'Payment is captured server-side after a signed webhook confirms success. Redirect alone never marks an order paid.'
+                                  : 'Payment provider not configured — no charge will be made.',
+                              style: TextStyle(
+                                  fontSize: 12.5, color: AppColors.muted),
+                            ),
                           ),
                         ],
                       ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        Text(_error!,
+                            style: const TextStyle(
+                                color: AppColors.danger, fontSize: 13)),
+                      ],
                       const SizedBox(height: 22),
                       PrimaryButton(
                         label: _processing
-                            ? 'Processing payment…'
-                            : 'Pay RM${state.total.toStringAsFixed(2)}',
+                            ? 'Creating order…'
+                            : configured
+                                ? 'Place order · RM${cart.total.toStringAsFixed(2)}'
+                                : 'Checkout unavailable',
                         icon: Icons.lock_rounded,
                         wide: true,
-                        onPressed: _processing ? null : _pay,
+                        onPressed:
+                            configured && !_processing ? _pay : null,
                       ),
                       if (_processing) ...[
                         const SizedBox(height: 16),
@@ -329,7 +416,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 title: 'Your order',
                 child: Column(
                   children: [
-                    for (final l in state.cart)
+                    for (final l in cart.lines)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 14),
                         child: Row(
@@ -349,14 +436,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                       style: const TextStyle(
                                           fontWeight: FontWeight.w700,
                                           fontSize: 14)),
-                                  Text('${l.product.isDigital ? 'Digital' : 'Physical'} · qty ${l.qty}',
+                                  Text(
+                                      '${l.product.isDigital ? 'Digital' : 'Physical'} · qty ${l.qty}',
                                       style: const TextStyle(
                                           fontSize: 12.5,
                                           color: AppColors.muted)),
                                 ],
                               ),
                             ),
-                            Text('RM${(l.product.price * l.qty).toStringAsFixed(2)}',
+                            Text(
+                                'RM${(l.product.price * l.qty).toStringAsFixed(2)}',
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w800,
                                     fontSize: 14)),
@@ -365,13 +454,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       ),
                     const Divider(),
                     const SizedBox(height: 12),
-                    _SumRow(label: 'Subtotal', value: 'RM${state.subtotal.toStringAsFixed(2)}'),
+                    _SumRow(
+                        label: 'Subtotal',
+                        value: 'RM${cart.subtotal.toStringAsFixed(2)}'),
                     const SizedBox(height: 10),
                     _SumRow(
                         label: 'Shipping',
-                        value: state.shipping == 0
+                        value: cart.shipping == 0
                             ? 'Free'
-                            : 'RM${state.shipping.toStringAsFixed(2)}'),
+                            : 'RM${cart.shipping.toStringAsFixed(2)}'),
                     const SizedBox(height: 14),
                     Row(
                       children: [
@@ -380,13 +471,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               style: TextStyle(
                                   fontWeight: FontWeight.w800, fontSize: 16)),
                         ),
-                        Text('RM${state.total.toStringAsFixed(2)}',
+                        Text('RM${cart.total.toStringAsFixed(2)}',
                             style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 21,
                                 color: AppColors.deepBlue)),
                       ],
                     ),
+                    if (!AppConfig.hasSupabase) ...[
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Sample totals — revalidated by the server when checkout is configured.',
+                        style:
+                            TextStyle(fontSize: 11.5, color: AppColors.muted),
+                      ),
+                    ],
                   ],
                 ),
               );
@@ -453,8 +552,8 @@ class _StepLabel extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Text(label,
-              style: const TextStyle(
-                  fontWeight: FontWeight.w800, fontSize: 16)),
+              style:
+                  const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
         ],
       );
 }

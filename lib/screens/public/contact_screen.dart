@@ -1,21 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/backend.dart';
 import '../../data/brand_data.dart';
-import '../../state/app_state.dart';
+import '../../state/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/contact_links.dart';
 import '../../widgets/common.dart';
 
-class ContactScreen extends StatefulWidget {
+class ContactScreen extends ConsumerStatefulWidget {
   const ContactScreen({super.key});
 
   @override
-  State<ContactScreen> createState() => _ContactScreenState();
+  ConsumerState<ContactScreen> createState() => _ContactScreenState();
 }
 
-class _ContactScreenState extends State<ContactScreen> {
+class _ContactScreenState extends ConsumerState<ContactScreen> {
   /// Form 1 — Corporate / general enquiry (Journey E)
   final _enquiryForm = GlobalKey<FormState>();
   final _name = TextEditingController();
@@ -24,6 +26,8 @@ class _ContactScreenState extends State<ContactScreen> {
   final _org = TextEditingController();
   final _message = TextEditingController();
   String? _type = Brand.enquiryTypes.first;
+  bool _consent = false;
+  bool _sending = false;
 
   @override
   void dispose() {
@@ -53,43 +57,62 @@ class _ContactScreenState extends State<ContactScreen> {
     }
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     final ok = _enquiryForm.currentState!.validate();
-    if (ok) {
-      AppState.instance.submitEnquiry(
-        name: _name.text.trim(),
-        email: _email.text.trim(),
-        type: _type ?? Brand.enquiryTypes.first,
-        message: _message.text.trim(),
+    if (!ok) return;
+    final consent = _consent;
+    if (!consent) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Please consent to the privacy notice first.')),
       );
-      showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Row(
-            children: [
-              Icon(Icons.check_circle_rounded, color: AppColors.success),
-              SizedBox(width: 10),
-              Text('Enquiry sent'),
+      return;
+    }
+    setState(() => _sending = true);
+    final result = await ref.read(enquiryRepositoryProvider).submit(
+          name: _name.text.trim(),
+          email: _email.text.trim(),
+          type: _type ?? Brand.enquiryTypes.first,
+          message: _message.text.trim(),
+          consent: true,
+        );
+    if (!mounted) return;
+    setState(() => _sending = false);
+    result.when(
+      success: (_) {
+        showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: const Row(
+              children: [
+                Icon(Icons.check_circle_rounded, color: AppColors.success),
+                SizedBox(width: 10),
+                Text('Enquiry received'),
+              ],
+            ),
+            content: Text(
+              'Thank you, ${_name.text.trim()}. Your $_type enquiry has been stored. We aim to reply within 1 working day once email delivery is configured on the server.',
+              style: const TextStyle(height: 1.6),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _clear();
+                },
+                child: const Text('Done'),
+              ),
             ],
           ),
-          content: Text(
-            'Thank you, ${_name.text.trim()}. We aim to reply within 1 working day about your $_type enquiry. A copy is kept in this prototype session.',
-            style: const TextStyle(height: 1.6),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                _clear();
-              },
-              child: const Text('Done'),
-            ),
-          ],
-        ),
-      );
-    }
+        );
+      },
+      failure: (f) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(f.message)));
+      },
+    );
   }
 
   void _clear() {
@@ -286,26 +309,44 @@ class _ContactScreenState extends State<ContactScreen> {
                         return null;
                       },
                     ),
+                    const SizedBox(height: 16),
+                    CheckboxListTile(
+                      value: _consent,
+                      onChanged: (v) => setState(() => _consent = v ?? false),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'I consent to MT Alchemy storing these details to respond to my enquiry (PDPA).',
+                        style: TextStyle(fontSize: 13, height: 1.45),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 14,
+                      runSpacing: 12,
+                      children: [
+                        PrimaryButton(
+                          label: _sending ? 'Sending…' : 'Submit enquiry',
+                          icon: Icons.send_rounded,
+                          onPressed: _sending ? null : _submit,
+                        ),
+                        GhostButton(
+                          label: 'Clear',
+                          compact: true,
+                          onPressed: _sending ? null : _clear,
+                        ),
+                      ],
+                    ),
+                    if (!Backend.isConfigured) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Backend not configured — enquiries cannot be stored until Supabase is set up. See README → Setup.',
+                        style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      ),
+                    ],
                   ],
                 );
               },
-            ),
-            const SizedBox(height: 22),
-            Wrap(
-              spacing: 14,
-              runSpacing: 12,
-              children: [
-                PrimaryButton(
-                  label: 'Submit enquiry',
-                  icon: Icons.send_rounded,
-                  onPressed: _submit,
-                ),
-                GhostButton(
-                  label: 'Clear',
-                  compact: true,
-                  onPressed: _clear,
-                ),
-              ],
             ),
           ],
         ),
@@ -343,11 +384,12 @@ class _ContactScreenState extends State<ContactScreen> {
                   actionHint: 'Tap to call'),
               _ContactLine(
                   icon: Icons.mail_outline_rounded,
-                  label: 'Email',
-                  value: Brand.email,
-                  onTap: () =>
-                      ContactLinks.email(context, Brand.email),
-                  actionHint: 'Tap to email'),
+                  label: 'Gmail',
+                  value: Brand.hasContactEmail
+                      ? Brand.email
+                      : 'Not configured — opens Gmail',
+                  onTap: () => ContactLinks.contact(context),
+                  actionHint: 'Open Gmail'),
               _ContactLine(
                   icon: Icons.place_outlined,
                   label: 'Base',
@@ -537,14 +579,14 @@ class _ContactLine extends StatelessWidget {
   }
 }
 
-class _QuickSignup extends StatefulWidget {
+class _QuickSignup extends ConsumerStatefulWidget {
   const _QuickSignup();
 
   @override
-  State<_QuickSignup> createState() => _QuickSignupState();
+  ConsumerState<_QuickSignup> createState() => _QuickSignupState();
 }
 
-class _QuickSignupState extends State<_QuickSignup> {
+class _QuickSignupState extends ConsumerState<_QuickSignup> {
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
 
@@ -599,18 +641,34 @@ class _QuickSignupState extends State<_QuickSignup> {
                 );
                 final join = PrimaryButton(
                   label: 'Join',
-                  onPressed: () {
+                  onPressed: () async {
                     if (!_formKey.currentState!.validate()) return;
                     final email = _email.text.trim();
-                    final added = AppState.instance
-                        .subscribeNewsletter(email);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                          content: Text(added
-                              ? 'You are on the list!'
-                              : 'That email is already subscribed')),
+                    if (!Backend.isConfigured) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                            content: Text(
+                                'Newsletter signup needs backend configuration. See README → Setup.')),
+                      );
+                      return;
+                    }
+                    final result = await ref
+                        .read(enquiryRepositoryProvider)
+                        .subscribe(email, consent: true);
+                    if (!context.mounted) return;
+                    result.when(
+                      success: (_) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text('Subscribed — thank you!')),
+                        );
+                        _email.clear();
+                      },
+                      failure: (f) {
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text(f.message)));
+                      },
                     );
-                    if (added) _email.clear();
                   },
                 );
                 if (constraints.maxWidth < 420) {

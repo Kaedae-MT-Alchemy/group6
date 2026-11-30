@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../config/app_config.dart';
 import 'models.dart';
 
-/// Static prototype content sourced from the MT Alchemy brief & profile.
+/// MT Alchemy brand content sourced from the brief & profile.
+///
+/// Contact email is environment-configured ([AppConfig.contactEmail]);
+/// it is never invented in source. Empty means "not configured".
 class Brand {
   Brand._();
 
@@ -11,9 +15,13 @@ class Brand {
       'We don’t just run activities. We shift mindsets, behaviours, and team culture.';
   static const String headline =
       'Elevate your value: master human intelligence in a rapidly evolving AI-driven world.';
-  static const String email = 'mabeltan.alchemy@gmail.com';
   static const String phone = '+6011-7239 9249';
   static const String address = 'Nilai, Negeri Sembilan, Malaysia';
+
+  /// Configured contact address (empty when CONTACT_EMAIL is not set).
+  static String get email => AppConfig.contactEmail;
+
+  static bool get hasContactEmail => AppConfig.hasContactEmail;
 
   static const List<String> navLabels = [
     'Home',

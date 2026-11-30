@@ -1,21 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/brand_data.dart';
 import '../../data/reporting.dart';
 import '../../state/app_state.dart';
+import '../../state/auth_controller.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/portal_shell.dart';
 
-class AdminPortalScreen extends StatefulWidget {
+class AdminPortalScreen extends ConsumerStatefulWidget {
   const AdminPortalScreen({super.key});
 
   @override
-  State<AdminPortalScreen> createState() => _AdminPortalScreenState();
+  ConsumerState<AdminPortalScreen> createState() =>
+      _AdminPortalScreenState();
 }
 
-class _AdminPortalScreenState extends State<AdminPortalScreen> {
+class _AdminPortalScreenState extends ConsumerState<AdminPortalScreen> {
   int _section = 0;
 
   static const _sections = [
@@ -1121,10 +1124,10 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
               GhostButton(
                 label: 'Sign out',
                 compact: true,
-                onPressed: () {
-                  state.signOut();
-                  Navigator.pushNamedAndRemoveUntil(
-                      context, '/login', (r) => false);
+                onPressed: () async {
+                  final nav = Navigator.of(context);
+                  await ref.read(authControllerProvider).signOut();
+                  nav.pushNamedAndRemoveUntil('/login', (r) => false);
                 },
               ),
             ],

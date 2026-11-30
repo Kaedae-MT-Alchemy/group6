@@ -1,20 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/backend.dart';
 import '../../data/brand_data.dart';
 import '../../data/models.dart';
-import '../../state/app_state.dart';
+import '../../state/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
-class InsightsScreen extends StatefulWidget {
+class InsightsScreen extends ConsumerStatefulWidget {
   const InsightsScreen({super.key});
 
   @override
-  State<InsightsScreen> createState() => _InsightsScreenState();
+  ConsumerState<InsightsScreen> createState() => _InsightsScreenState();
 }
 
-class _InsightsScreenState extends State<InsightsScreen> {
+class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   String _category = 'All';
   String _query = '';
 
@@ -287,14 +289,14 @@ class _InsightCard extends StatelessWidget {
   }
 }
 
-class _Subscribe extends StatefulWidget {
+class _Subscribe extends ConsumerStatefulWidget {
   const _Subscribe();
 
   @override
-  State<_Subscribe> createState() => _SubscribeState();
+  ConsumerState<_Subscribe> createState() => _SubscribeState();
 }
 
-class _SubscribeState extends State<_Subscribe> {
+class _SubscribeState extends ConsumerState<_Subscribe> {
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
 
@@ -361,18 +363,34 @@ class _SubscribeState extends State<_Subscribe> {
                   PrimaryButton(
                     label: 'Subscribe',
                     icon: Icons.arrow_forward_rounded,
-                    onPressed: () {
+                    onPressed: () async {
                       if (!_formKey.currentState!.validate()) return;
                       final email = _email.text.trim();
-                      final added = AppState.instance
-                          .subscribeNewsletter(email);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                            content: Text(added
-                                ? 'Subscribed — thank you!'
-                                : 'That email is already subscribed')),
+                      if (!Backend.isConfigured) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text(
+                                  'Newsletter signup needs backend configuration. See README → Setup.')),
+                        );
+                        return;
+                      }
+                      final result = await ref
+                          .read(enquiryRepositoryProvider)
+                          .subscribe(email, consent: true);
+                      if (!context.mounted) return;
+                      result.when(
+                        success: (_) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content: Text('Subscribed — thank you!')),
+                          );
+                          _email.clear();
+                        },
+                        failure: (f) {
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(SnackBar(content: Text(f.message)));
+                        },
                       );
-                      if (added) _email.clear();
                     },
                   ),
                 ],

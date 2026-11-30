@@ -76,7 +76,8 @@ void main() {
     expect(Reporting.parseDurationHours('8h 00m'), 8.0);
     expect(Reporting.parseDurationHours('3h 45m'), 3.75);
     expect(Reporting.parseAmount('RM120.00'), 120.0);
-    expect(Reporting.orderRevenue(AppState.instance.orders), 205.0);
+    // Demo seed order is RM120; real revenue comes from OrderRepository.
+    expect(Reporting.orderRevenue(AppState.instance.orders), 120.0);
   });
 
   test('performance CSV covers every roster row', () {
@@ -96,16 +97,13 @@ void main() {
     expect(state.cartCount, 0);
   });
 
-  test('assignments are recorded and removable', () {
+  test('assignCourse is a no-op — assignments live in PortalRepository', () {
     final state = AppState.instance;
     final before = state.assignments.length;
     state.assignCourse(
         course: 'Test Course',
         employees: ['A Tester'],
         deadline: '30 Oct 2026');
-    expect(state.assignments.length, before + 1);
-    expect(state.assignments.first['course'], 'Test Course');
-    state.assignments.removeAt(0);
     expect(state.assignments.length, before);
   });
 

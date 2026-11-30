@@ -1,21 +1,23 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 
 import '../../data/brand_data.dart';
 import '../../data/models.dart';
-import '../../state/app_state.dart';
+import '../../state/cart_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/cards.dart';
 import '../../widgets/common.dart';
 
-class StoreScreen extends StatefulWidget {
+class StoreScreen extends ConsumerStatefulWidget {
   const StoreScreen({super.key});
 
   @override
-  State<StoreScreen> createState() => _StoreScreenState();
+  ConsumerState<StoreScreen> createState() => _StoreScreenState();
 }
 
-class _StoreScreenState extends State<StoreScreen> {
+class _StoreScreenState extends ConsumerState<StoreScreen> {
   /// 0 = all, 1 = digital, 2 = physical
   int _type = 0;
   String _category = 'All';
@@ -30,7 +32,7 @@ class _StoreScreenState extends State<StoreScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = AppState.instance;
+    final cart = ref.watch(cartProvider);
     final categories = <String>{
       'All',
       for (final p in Content.products) p.category,
@@ -41,7 +43,7 @@ class _StoreScreenState extends State<StoreScreen> {
         _StoreBanner(
           type: _type,
           onType: (v) => setState(() => _type = v),
-          cartCount: state.cartCount,
+          cartCount: cart.cartCount,
         ),
         Band(
           color: AppColors.surface,
@@ -62,7 +64,7 @@ class _StoreScreenState extends State<StoreScreen> {
                   ),
                   if (!isMobile(context))
                     PrimaryButton(
-                      label: 'Cart (${state.cartCount})',
+                      label: 'Cart (${cart.cartCount})',
                       icon: Icons.shopping_bag_rounded,
                       compact: true,
                       onPressed: () => Navigator.pushNamed(context, '/cart'),
@@ -242,7 +244,7 @@ class _StoreBanner extends StatelessWidget {
                           fontWeight: FontWeight.w800, fontSize: 16)),
                   const SizedBox(height: 10),
                   const Text(
-                    'Buy a workbook or template pack and it appears straight away in My Digital Products — verified against your purchase.',
+                    'Buy a workbook or template pack and it appears straight away in My Digital Products â€” verified against your purchase.',
                     style: TextStyle(fontSize: 14, height: 1.6),
                   ),
                   const SizedBox(height: 16),

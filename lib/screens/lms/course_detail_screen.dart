@@ -1,22 +1,24 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 
 import '../../data/brand_data.dart';
 import '../../data/models.dart';
-import '../../state/app_state.dart';
+import '../../state/learning_providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/cards.dart';
 import '../../widgets/common.dart';
 
-class CourseDetailScreen extends StatefulWidget {
+class CourseDetailScreen extends ConsumerStatefulWidget {
   final Object? course;
   const CourseDetailScreen({super.key, required this.course});
 
   @override
-  State<CourseDetailScreen> createState() => _CourseDetailScreenState();
+  ConsumerState<CourseDetailScreen> createState() => _CourseDetailScreenState();
 }
 
-class _CourseDetailScreenState extends State<CourseDetailScreen> {
+class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
   int _openModule = 0;
 
   @override
@@ -38,8 +40,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       );
     }
     final Course c = widget.course as Course;
-    final state = AppState.instance;
-    final enrolled = state.isEnrolled(c.id);
+    final enrolment = ref.watch(enrolmentProvider);
+    final enrolled = enrolment.isEnrolled(c.id);
 
     return Column(
       children: [
@@ -143,7 +145,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                           label: 'Continue course',
                           icon: Icons.play_circle_rounded,
                           onPressed: () {
-                            state.openCourse(c.id);
                             Navigator.pushNamed(context, '/player');
                           },
                         )
@@ -152,7 +153,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                           label: 'Enrol now',
                           icon: Icons.school_rounded,
                           onPressed: () {
-                            state.enrol(c.id);
+                            ref.read(enrolmentProvider.notifier).enrol(c.id);
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                   content:
@@ -179,7 +180,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                               SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'Prototype build: enrolment is instant and free — the list price is shown for reference only.',
+                                  'Prototype build: enrolment is instant and free â€” the list price is shown for reference only.',
                                   style: TextStyle(
                                       fontSize: 12.5, height: 1.5),
                                 ),
@@ -291,7 +292,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   ),
                   const SizedBox(height: 16),
                   const Text(
-                    'Open to individual learners and corporate cohorts. No prior EQ training required — just a willingness to reflect and practise.',
+                    'Open to individual learners and corporate cohorts. No prior EQ training required â€” just a willingness to reflect and practise.',
                     style: TextStyle(height: 1.65, fontSize: 15),
                   ),
                 ],
@@ -557,11 +558,11 @@ class _ModuleTile extends StatelessWidget {
                             label: 'Video lesson'),
                         const _Lesson(
                             icon: Icons.article_outlined,
-                            label: 'Reading · PDF workbook'),
+                            label: 'Reading Â· PDF workbook'),
                         if (isFinal)
                           const _Lesson(
                               icon: Icons.quiz_outlined,
-                              label: 'Knowledge check · 5 questions'),
+                              label: 'Knowledge check Â· 5 questions'),
                       ],
                     ),
                   )

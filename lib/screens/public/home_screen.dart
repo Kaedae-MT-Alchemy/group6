@@ -1,26 +1,27 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../data/brand_data.dart';
 import '../../data/models.dart';
-import '../../state/app_state.dart';
+import '../../state/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/cards.dart';
 import '../../widgets/common.dart';
 
-class HomeScreen extends StatefulWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _asEmployer = false;
 
   @override
   Widget build(BuildContext context) {
-    final state = AppState.instance;
+    final auth = ref.watch(authGateProvider);
 
     return Column(
       children: [
@@ -32,7 +33,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _StorePreview(),
         _ImpactSection(),
         _Testimonials(),
-        _FinalCta(onSignedIn: state.isSignedIn),
+        _FinalCta(onSignedIn: auth.isSignedIn),
       ],
     );
   }
@@ -113,8 +114,8 @@ class _Hero extends StatelessWidget {
                           constraints: const BoxConstraints(maxWidth: 560),
                           child: Text(
                             asEmployer
-                                ? 'Corporate training, team effectiveness and well-being programmes — with progress reports for every cohort you sponsor.'
-                                : 'Emotional intelligence, leadership development, team engagement and workplace well-being — delivered through experiential learning, coaching and digital programmes.',
+                                ? 'Corporate training, team effectiveness and well-being programmes â€” with progress reports for every cohort you sponsor.'
+                                : 'Emotional intelligence, leadership development, team engagement and workplace well-being â€” delivered through experiential learning, coaching and digital programmes.',
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: .8),
                               fontSize: 16.5,
@@ -189,7 +190,7 @@ class _Hero extends StatelessWidget {
                                 padding: EdgeInsets.symmetric(
                                     horizontal: 8, vertical: 9),
                                 child: Text(
-                                  'I’m browsing as an:',
+                                  'Iâ€™m browsing as an:',
                                   style: TextStyle(
                                       color: Colors.white,
                                       fontSize: 14,
@@ -333,7 +334,7 @@ class _HeroCollage extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    '“We shift mindsets,\nbehaviours, and\nteam culture.”',
+                    'â€œWe shift mindsets,\nbehaviours, and\nteam culture.â€',
                     style: TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 15,
@@ -486,7 +487,7 @@ class _AboutSection extends StatelessWidget {
                   text: 'Build emotional intelligence and resilient cultures through experiential learning and meaningful reflection.'),
               const SizedBox(height: 16),
               _Bullet(icon: Icons.auto_awesome_rounded, label: 'Approach',
-                  text: 'Experiential learning, practical tools and reflection — not lecture decks that are forgotten by Monday.'),
+                  text: 'Experiential learning, practical tools and reflection â€” not lecture decks that are forgotten by Monday.'),
               const SizedBox(height: 30),
               Wrap(
                 spacing: 12,
@@ -740,7 +741,7 @@ class _Upskilling extends StatelessWidget {
                   eyebrow: 'Upskilling',
                   title: 'Learn at your own pace',
                   subtitle:
-                      'Short, practical courses in emotional intelligence, leadership and well-being — with certificates on completion.',
+                      'Short, practical courses in emotional intelligence, leadership and well-being â€” with certificates on completion.',
                 ),
               ),
               if (!isMobile(context))
@@ -1135,7 +1136,7 @@ class _FinalCta extends StatelessWidget {
           children: [
             const Reveal(
               child: Text(
-                'Let’s build a thriving workplace together.',
+                'Letâ€™s build a thriving workplace together.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Colors.white,

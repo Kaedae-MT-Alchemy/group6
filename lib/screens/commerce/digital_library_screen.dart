@@ -1,18 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
+
 import '../../data/brand_data.dart';
-import '../../state/app_state.dart';
+import '../../state/learning_providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
-class DigitalLibraryScreen extends StatelessWidget {
+
+class DigitalLibraryScreen extends ConsumerStatefulWidget {
   const DigitalLibraryScreen({super.key});
 
+  @override
+  ConsumerState<DigitalLibraryScreen> createState() => _DigitalLibraryScreenState();
+}
+
+class _DigitalLibraryScreenState extends ConsumerState<DigitalLibraryScreen> {
   void _preview(BuildContext context, Map<String, String> item) {
     final name = item['name'] ?? 'Digital product';
-    final purchased = item['purchased'] ?? '—';
+    final purchased = item['purchased'] ?? 'â€”';
     final file = item['file'] ?? 'Digital download';
     final match = Content.products.where((p) => p.name == name);
     final blurb = match.isEmpty ? null : match.first.blurb;
@@ -51,19 +59,19 @@ class DigitalLibraryScreen extends StatelessWidget {
     final ref =
         'MT-ALC-DL-${name.hashCode.abs().toString().padLeft(6, '0')}';
     await Clipboard.setData(
-        ClipboardData(text: 'Download reference for “$name”: $ref'));
+        ClipboardData(text: 'Download reference for â€œ$nameâ€: $ref'));
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
             content: Text(
-                'Download reference copied ($ref). Files ship with the full release — prototype.')),
+                'Download reference copied ($ref). Files ship with the full release â€” prototype.')),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = AppState.instance;
+    final lib = ref.watch(libraryProvider);
 
     return Padding(
       padding: const EdgeInsets.all(20),
@@ -77,11 +85,11 @@ class DigitalLibraryScreen extends StatelessWidget {
                   style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
               const SizedBox(height: 6),
               const Text(
-                'Access is verified against your purchase history — these files are not public links.',
+                'Access is verified against your purchase history â€” these files are not public links.',
                 style: TextStyle(color: AppColors.muted),
               ),
               const SizedBox(height: 24),
-              if (state.digitalLibrary.isEmpty)
+              if (lib.items.isEmpty)
                 EmptyState(
                   icon: Icons.folder_off_outlined,
                   title: 'No digital products yet',
@@ -95,11 +103,11 @@ class DigitalLibraryScreen extends StatelessWidget {
                 ResponsiveBuilder(
                   builder: (context, type) {
                     final cards = [
-                      for (final item in state.digitalLibrary) item,
+                      for (final item in lib.items) Map<String, String>.from(item),
                     ];
                     Widget card(Map<String, String> item) {
                       final name = item['name'] ?? 'Digital product';
-                      final purchased = item['purchased'] ?? '—';
+                      final purchased = item['purchased'] ?? 'â€”';
                       final file = item['file'] ?? 'Digital download';
                       return Container(
                         padding: const EdgeInsets.all(22),

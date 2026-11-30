@@ -1,22 +1,24 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 
 import '../../data/brand_data.dart';
 import '../../data/models.dart';
-import '../../state/app_state.dart';
+import '../../state/cart_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/cards.dart';
 import '../../widgets/common.dart';
 
-class ProductDetailScreen extends StatefulWidget {
+class ProductDetailScreen extends ConsumerStatefulWidget {
   final Object? product;
   const ProductDetailScreen({super.key, required this.product});
 
   @override
-  State<ProductDetailScreen> createState() => _ProductDetailScreenState();
+  ConsumerState<ProductDetailScreen> createState() => _ProductDetailScreenState();
 }
 
-class _ProductDetailScreenState extends State<ProductDetailScreen> {
+class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
   int _qty = 1;
   int _tab = 0;
 
@@ -38,7 +40,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       );
     }
     final Product p = widget.product as Product;
-    final state = AppState.instance;
 
     return Column(
       children: [
@@ -111,7 +112,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         child: Text(
                           p.isDigital
                               ? 'Instant download'
-                              : 'Stock: ${state.effectiveStock(p)} units',
+                              : 'Stock: ${p.stock} units',
                           style: const TextStyle(
                               fontSize: 13.5, color: AppColors.muted),
                         ),
@@ -146,7 +147,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         _QtyBtn(
                           icon: Icons.add_rounded,
                           onTap: () {
-                            final max = state.effectiveStock(p);
+                            final max = p.stock;
                             if (_qty >= max) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
@@ -169,7 +170,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         icon: Icons.shopping_bag_rounded,
                         wide: true,
                         onPressed: () {
-                          state.addToCart(p, qty: _qty);
+                          ref.read(cartProvider.notifier).add(p, qty: _qty);
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text('${p.name} added to cart'),
@@ -186,7 +187,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                       final buy = GhostButton(
                         label: 'Buy now',
                         onPressed: () {
-                          state.addToCart(p, qty: _qty);
+                          ref.read(cartProvider.notifier).add(p, qty: _qty);
                           Navigator.pushNamed(context, '/checkout');
                         },
                       );
@@ -221,12 +222,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                               : Icons.local_shipping_rounded,
                           text: p.isDigital
                               ? 'File unlocks in My Digital Products after payment'
-                              : 'Ships within 3 working days · tracking provided',
+                              : 'Ships within 3 working days Â· tracking provided',
                         ),
                         const SizedBox(height: 10),
                         const _Line(
                             icon: Icons.lock_outline_rounded,
-                            text: 'Purchase-verified access — no public links'),
+                            text: 'Purchase-verified access â€” no public links'),
                         const SizedBox(height: 10),
                         const _Line(
                             icon: Icons.support_agent_rounded,
@@ -267,7 +268,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     ChoiceChip(
                       label: Text(const [
                         'Description',
-                        'What’s included',
+                        'Whatâ€™s included',
                         'Shipping & returns'
                       ][i]),
                       selected: _tab == i,
@@ -285,11 +286,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 constraints: const BoxConstraints(maxWidth: 860),
                 child: Text(
                   _tab == 0
-                      ? '${p.blurb} Designed with MT Alchemy’s human-centred approach — short sections, reflection prompts and practical exercises you can apply the same week.'
+                      ? '${p.blurb} Designed with MT Alchemyâ€™s human-centred approach â€” short sections, reflection prompts and practical exercises you can apply the same week.'
                       : _tab == 1
                           ? (p.isDigital
-                              ? 'Main file (PDF) · Printable reflection sheets · Lifetime access from your digital library.'
-                              : 'Printed edition · Reflection cards where included · Progress tracker · Packed for gifting on request.')
+                              ? 'Main file (PDF) Â· Printable reflection sheets Â· Lifetime access from your digital library.'
+                              : 'Printed edition Â· Reflection cards where included Â· Progress tracker Â· Packed for gifting on request.')
                           : (p.isDigital
                               ? 'No shipping required. Digital files unlock in My Digital Products right after payment.'
                               : 'Shipping RM15 flat within Malaysia; tracking is emailed after dispatch. Contact us within 14 days for order issues.'),

@@ -1,7 +1,9 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../state/app_state.dart';
+import '../state/auth_controller.dart';
+import '../state/providers.dart';
 import '../theme/app_theme.dart';
 import 'app_logo.dart';
 
@@ -13,7 +15,7 @@ class PortalNavItem {
 }
 
 /// Role-based portal chrome: fixed sidebar on desktop, drawer on mobile.
-class PortalShell extends StatefulWidget {
+class PortalShell extends ConsumerStatefulWidget {
   final String title;
   final String subtitle;
   final String activeRoute;
@@ -32,14 +34,16 @@ class PortalShell extends StatefulWidget {
   });
 
   @override
-  State<PortalShell> createState() => _PortalShellState();
+  ConsumerState<PortalShell> createState() => _PortalShellState();
 }
 
-class _PortalShellState extends State<PortalShell> {
+class _PortalShellState extends ConsumerState<PortalShell> {
   final GlobalKey<ScaffoldState> _key = GlobalKey<ScaffoldState>();
 
   Widget _navList(BuildContext context, {bool drawer = false}) {
-    final state = AppState.instance;
+    final profile = ref.watch(userProfileProvider).valueOrNull;
+    final displayName = profile?.displayName ?? 'Guest visitor';
+    final roleLabel = profile?.role ?? 'learner';
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
       children: [
@@ -62,13 +66,13 @@ class _PortalShellState extends State<PortalShell> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(state.userName ?? 'Guest visitor',
+              Text(displayName,
                   style: const TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 14,
                       color: AppColors.ink)),
               const SizedBox(height: 2),
-              Text(state.userRole,
+              Text(roleLabel,
                   style: const TextStyle(
                       fontSize: 12,
                       color: AppColors.purple,
@@ -104,7 +108,8 @@ class _PortalShellState extends State<PortalShell> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 980;
-    final state = AppState.instance;
+    final profile = ref.watch(userProfileProvider).valueOrNull;
+    final roleLabel = profile?.role ?? 'learner';
 
     return Scaffold(
       key: _key,
@@ -156,13 +161,17 @@ class _PortalShellState extends State<PortalShell> {
                           ),
                         ),
                         const SizedBox(width: 12),
-                        _RoleChip(state.userRole),
+                        _RoleChip(roleLabel),
                         const SizedBox(width: 8),
                         IconButton(
-                          onPressed: () {
-                            AppState.instance.signOut();
-                            Navigator.pushNamedAndRemoveUntil(
-                                context, '/login', (r) => false);
+                          onPressed: () async {
+                            await ref
+                                .read(authControllerProvider)
+                                .signOut();
+                            if (context.mounted) {
+                              Navigator.pushNamedAndRemoveUntil(
+                                  context, '/login', (r) => false);
+                            }
                           },
                           tooltip: 'Sign out',
                           icon: const Icon(Icons.logout_rounded, size: 20),
