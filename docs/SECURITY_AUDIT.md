@@ -25,6 +25,12 @@
 6. **Production Demo-Mode Fail-Closed (High)**
    - *Fix*: `AppConfig.allowDemoFallback` and repositories refuse to serve sample catalogue/enrolment/portal data when `APP_ENV=production` and Supabase is unconfigured.
 
+7. **Certificate Enumeration & Non-Manager Employee Invite (High — Stage 1 Audit)**
+   - *Fix*: Dropped `certificates_public_verify` (`using (true)`) and replaced with exact-code `verify_certificate(p_code)` RPC; tightened `invite_employee` RPC to require `is_org_manager(p_organization_id)`.
+
+8. **Edge Function Hardening (`payment-webhook`, `send-email`)**
+   - *Fix*: Added JSON parse guard, order verification, and `payments` insert in `payment-webhook`; added administrator/worker-secret authorization and HTML escaping in `send-email`.
+
 ### Remaining External Verification Required
 - Apply `0001_init.sql` and `0002_hardening_and_features.sql` to a staging/live Supabase project (requires owner approval) and run multi-role RLS integration checks.
 - Configure `PAYMENT_WEBHOOK_SECRET` and `RESEND_API_KEY` in Supabase Edge Function secrets before enabling live payments or email delivery.

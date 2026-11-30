@@ -3,10 +3,17 @@
 -- Idempotent: safe to re-run.
 
 -- ---------------------------------------------------------------------------
--- Enums
+-- Enums (PostgreSQL does not support CREATE TYPE IF NOT EXISTS)
 -- ---------------------------------------------------------------------------
-create type if not exists app_role as enum ('learner', 'employer', 'trainer', 'administrator');
-create type if not exists order_status as enum ('pending', 'paid', 'failed', 'fulfilled', 'refunded', 'cancelled');
+do $$ begin
+  create type app_role as enum ('learner', 'employer', 'trainer', 'administrator');
+exception when duplicate_object then null;
+end $$;
+
+do $$ begin
+  create type order_status as enum ('pending', 'paid', 'failed', 'fulfilled', 'refunded', 'cancelled');
+exception when duplicate_object then null;
+end $$;
 
 -- ---------------------------------------------------------------------------
 -- Profiles (auth.users extension)
@@ -654,19 +661,14 @@ begin
     raise exception 'Entitlement not found or not owned';
   end if;
 
-  -- Storage signed URL (requires storage bucket configured).
-  select signed_url into v_signed
-  from storage.objects o
-  where o.name = v_path
-  limit 1;
-
-  -- Prefer storage API via service — fallback path uses public bucket name.
-  v_signed := null; -- filled by Edge Function in production; return path marker
+  -- Signed URLs are issued by the `signed-download` Edge Function via service role.
+  v_signed := null;
 
   if v_signed is null then
     return jsonb_build_object(
       'url', null,
-      'message', 'Configure storage bucket and storage signed URLs (or an Edge Function) to enable downloads.'
+      'path', v_path,
+      'message', 'Configure storage bucket and deploy the signed-download Edge Function to enable downloads.'
     );
   end if;
 

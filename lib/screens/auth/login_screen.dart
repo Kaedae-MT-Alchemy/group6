@@ -60,8 +60,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!controller.isConfigured) {
       setState(() {
         _busy = false;
-        _error =
-            'Backend is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY, then rebuild. See README → Setup.';
+        _error = Backend.diagnosticMessage;
       });
       return;
     }
@@ -312,9 +311,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: AppColors.warning),
                 ),
-                child: const Text(
-                  'Backend not configured — sign-in is unavailable. Configure Supabase (README → Setup) to enable real authentication.',
-                  style: TextStyle(fontSize: 13, height: 1.5),
+                child: Text(
+                  Backend.diagnosticMessage,
+                  style: const TextStyle(fontSize: 13, height: 1.5),
                 ),
               ),
             ],

@@ -22,4 +22,5 @@ Migrations live in `supabase/migrations/`:
 - `issue_certificate(p_course_id)`: verifies `progress >= 1`, generates unique `MTA-...` code.
 - `create_order(...)`: validates `qty > 0`, locks stock `FOR UPDATE`, recomputes subtotal/shipping/coupon/total server-side, supports `p_idempotency_key`.
 - `record_sandbox_payment(p_order_id, p_outcome)`: sandbox-only payment transition gated by `feature_flags.payments_sandbox`.
-- `invite_employee(...)`, `trainer_assigned_learners()`, `deactivate_own_account()`.
+- `invite_employee(...)`, `trainer_assigned_learners()`, `deactivate_own_account()`, `verify_certificate(p_code)`, `signed_download_url(p_entitlement_id)`.
+- Storage buckets & `storage.objects` RLS policies for `avatars`, `course-materials`, `digital-products`, `certificates`, and `public-assets`.

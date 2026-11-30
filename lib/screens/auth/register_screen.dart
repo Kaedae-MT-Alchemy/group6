@@ -67,8 +67,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       return;
     }
     if (!Backend.isConfigured) {
-      setState(() => _error =
-          'Backend is not configured — registration is unavailable. See README → Setup.');
+      setState(() => _error = Backend.diagnosticMessage);
       return;
     }
     setState(() {
@@ -544,7 +543,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               Text(
                 Backend.isConfigured
                     ? 'Accounts are created securely via the configured authentication provider. A confirmation email is sent when email delivery is configured.'
-                    : 'Backend not configured — registration is disabled until SUPABASE_URL and SUPABASE_ANON_KEY are set. See README → Setup.',
+                    : Backend.diagnosticMessage,
                 style: const TextStyle(fontSize: 12, color: AppColors.muted),
               ),
             ],

@@ -377,13 +377,14 @@ class CertificateRepository {
   Future<Result<Certificate?>> verifyByCode(String code) async {
     if (!Backend.isConfigured) return const Failure(AppFailure.unconfigured());
     try {
-      final row = await Backend.client
-          .from('certificates')
-          .select()
-          .eq('code', code.trim().toUpperCase())
-          .maybeSingle();
+      final row = await Backend.client.rpc('verify_certificate', params: {
+        'p_code': code.trim().toUpperCase(),
+      });
       if (row == null) return const Success(null);
-      return Success(Certificate.fromJson(row));
+      if (row is Map) {
+        return Success(Certificate.fromJson(Map<String, dynamic>.from(row)));
+      }
+      return const Success(null);
     } on Exception catch (e) {
       return Failure(
           AppFailure.fromObject(e, fallback: 'Could not verify that certificate.'));

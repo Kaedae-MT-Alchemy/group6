@@ -1,16 +1,20 @@
-# Alchemy360 — Project Audit
+# Alchemy360 — Project Audit (Phase Three Stage 1)
 
-## Findings Resolved
+## Pre-Deployment SQL, Edge Function & Repository Audit Findings Resolved
 
-1. **Backend Configuration Root Cause**:
-   - `AppConfig` relied on `--dart-define` with no templates, no format/placeholder validation, and a binary `Backend.isConfigured` flag that could not separate missing config from initialization failures or temporary offline states.
-   - `BackendStatusBanner` was never mounted, and Android release builds lacked `INTERNET` / `ACCESS_NETWORK_STATE` permissions.
-   - *Resolved*: Added `AppEnvironment`, `ConfigValidationResult`, `BackendStatus` enum (`initializing`, `configurationMissing`, `configurationInvalid`, `initializationError`, `configured`, `connected`, `unavailable`, `error`), `Backend.checkHealth()` + `retry()`, `backendStatusProvider`, mounted `BackendStatusBanner` in `AppShell` and `PortalShell`, added `config/*.example.json` + `.env.example`, and disabled demo fallback in `APP_ENV=production`.
-2. **Legacy `AppState` Migration**:
-   - Completed migration of all remaining 9 screens (`confirmation_screen`, `my_orders_screen`, `course_player_screen`, `learner_dashboard_screen`, `employer_dashboard_screen`, `employees_screen`, `assign_course_screen`, `reports_screen`, `admin_portal_screen`) to Riverpod providers.
-3. **Trainer Portal**:
-   - Added `/trainer` route, `AccessRole.trainer` guard, `TrainerRepository`, `trainerPortalProvider`, and `TrainerPortalScreen`.
-4. **Supabase Contract & Security Hardening**:
-   - Fixed `OrderRepository.createOrder` RPC parameter naming (`p_...`) and added server-side pricing/stock/coupon recomputation, `v_qty > 0` check, `idempotency_key`, `payments`, `record_sandbox_payment`, `get_quiz_questions`, `is_org_manager`, `notifications`, `email_outbox`, `course_lessons`, `course_trainers`, `training_sessions`, and Edge Functions (`signed-download`, `payment-webhook`, `send-email`).
-5. **UI Overflow Bugs Caught by Authenticated Route Tests**:
-   - Fixed `AppLogo` sidebar overflow in `lib/widgets/app_logo.dart` and `DropdownButtonFormField` overflow in `learner_dashboard_screen.dart`, `employees_screen.dart`, and `trainer_portal_screen.dart`.
+1. **Invalid PostgreSQL `CREATE TYPE IF NOT EXISTS` (`0001_init.sql`)**:
+   - PostgreSQL does not support `CREATE TYPE IF NOT EXISTS`; wrapped `app_role` and `order_status` creation in `do $$ ... exception when duplicate_object then null; end $$;`.
+2. **Invalid `storage.objects.signed_url` Reference (`0001_init.sql` & `0002_hardening_and_features.sql`)**:
+   - `signed_download_url` queried a non-existent `signed_url` column on `storage.objects`. Replaced cleanly without referencing `storage.objects.signed_url`; real signed URLs are issued by the `signed-download` Edge Function.
+3. **PostgREST Function Overload Ambiguity on `create_order` (`0002_hardening_and_features.sql`)**:
+   - Adding a 12th parameter (`p_idempotency_key`) without dropping the 11-argument signature from `0001_init.sql` risked `PGRST203` overload resolution errors. Explicitly dropped the 11-arg overload first.
+4. **Certificate Bulk Enumeration Risk (`0001_init.sql` → `0002_hardening_and_features.sql` + `CertificateRepository`)**:
+   - Replaced `certificates_public_verify` (`using (true)`) with `verify_certificate(p_code text)` `SECURITY DEFINER` RPC returning only the matched certificate's public verification fields.
+5. **Non-Manager `invite_employee` Gap (`0001_init.sql` → `0002_hardening_and_features.sql`)**:
+   - Tightened `invite_employee` RPC to require `public.is_org_manager(p_organization_id)` rather than mere org membership.
+6. **Sandbox Payment Idempotency, Stock Restoration & PG Version Compatibility (`0002_hardening_and_features.sql`)**:
+   - Guarded `record_sandbox_payment` against non-`pending` orders, restored product stock when outcome is `'failed'`, and switched `(value)::boolean` to PG12–17-compatible `(value #>> '{}')::boolean`.
+7. **Missing `storage.objects` RLS Policies (`0002_hardening_and_features.sql`)**:
+   - Added guarded `storage.objects` policies for `avatars` (user-folder scoped), `public-assets`, `course-materials`, and `digital-products`.
+8. **Edge Function Hardening (`payment-webhook`, `send-email`)**:
+   - Added malformed JSON handling, order existence check, and `payments` insert in `payment-webhook`; added administrator/worker-secret authorization and HTML escaping in `send-email`.

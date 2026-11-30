@@ -78,6 +78,97 @@ drop policy if exists audit_admin_insert on public.audit_log;
 create policy audit_admin_insert on public.audit_log for insert
   with check (public.is_admin() and actor_id = auth.uid());
 
+-- Tighten invite_employee RPC to require org manager role (employer/trainer/admin)
+create or replace function public.invite_employee(
+  p_organization_id uuid,
+  p_name text,
+  p_email text,
+  p_department text,
+  p_role text
+)
+returns jsonb
+language plpgsql
+security definer set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_id uuid;
+begin
+  if v_uid is null then raise exception 'Not authenticated'; end if;
+  if not public.is_org_manager(p_organization_id) then
+    raise exception 'Not authorised to manage employees for this organisation';
+  end if;
+
+  insert into public.employees (organization_id, name, email, department, role, status)
+  values (p_organization_id, trim(p_name), lower(trim(p_email)), trim(p_department), p_role, 'Invited')
+  on conflict (organization_id, email)
+  do update set name = excluded.name, department = excluded.department, role = excluded.role
+  returning id into v_id;
+
+  insert into public.audit_log (actor_id, action, target_id, detail)
+  values (v_uid, 'invite_employee', v_id::text, jsonb_build_object('email', lower(trim(p_email))));
+
+  return (
+    select jsonb_build_object(
+      'id', id, 'name', name, 'email', email, 'department', department,
+      'role', role, 'status', status, 'progress', progress, 'course', course, 'score', score
+    ) from public.employees where id = v_id
+  );
+end;
+$$;
+
+-- Replace bulk public certificate SELECT policy with exact-code verification RPC
+drop policy if exists certificates_public_verify on public.certificates;
+
+create or replace function public.verify_certificate(p_code text)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'id', id,
+    'code', code,
+    'learner_name', learner_name,
+    'course_title', course_title,
+    'issued_at', issued_at,
+    'verify_url', verify_url
+  )
+  from public.certificates
+  where code = upper(trim(p_code))
+  limit 1;
+$$;
+
+-- Replace signed_download_url without invalid storage.objects.signed_url column reference
+create or replace function public.signed_download_url(p_entitlement_id uuid)
+returns jsonb
+language plpgsql
+security definer set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_path text;
+begin
+  if v_uid is null then raise exception 'Not authenticated'; end if;
+
+  select p.file_path into v_path
+  from public.entitlements e
+  join public.products p on p.id = e.product_id
+  where e.id = p_entitlement_id and e.user_id = v_uid;
+
+  if v_path is null then
+    raise exception 'Entitlement not found or not owned';
+  end if;
+
+  return jsonb_build_object(
+    'url', null,
+    'path', v_path,
+    'message', 'Use the signed-download Edge Function to generate a short-lived signed URL.'
+  );
+end;
+$$;
+
 -- ---------------------------------------------------------------------------
 -- 2. Quiz security: hide correct_index from direct client table selects
 -- ---------------------------------------------------------------------------
@@ -401,6 +492,9 @@ drop policy if exists webhook_events_admin on public.payment_webhook_events;
 create policy webhook_events_admin on public.payment_webhook_events for select
   using (public.is_admin());
 
+-- Drop 11-arg create_order from 0001_init.sql to avoid PostgREST PGRST203 overload ambiguity
+drop function if exists public.create_order(text, text, text, numeric, numeric, numeric, numeric, numeric, text, text, jsonb);
+
 -- Server-authoritative order creation: ignores client prices/discounts/status
 -- and validates positive quantities, stock, coupons, and idempotency.
 create or replace function public.create_order(
@@ -600,7 +694,7 @@ declare
 begin
   if v_uid is null then raise exception 'Not authenticated'; end if;
 
-  select coalesce((value)::boolean, true) into v_sandbox_allowed
+  select coalesce((value #>> '{}')::boolean, true) into v_sandbox_allowed
   from public.feature_flags
   where key = 'payments_sandbox';
   if coalesce(v_sandbox_allowed, true) = false then
@@ -611,12 +705,23 @@ begin
   if not found then
     raise exception 'Order not found';
   end if;
+  if v_order.status <> 'pending' then
+    raise exception 'Order is already %', v_order.status;
+  end if;
 
   if p_outcome not in ('paid', 'failed') then
     raise exception 'Invalid sandbox outcome';
   end if;
 
   v_next_status := p_outcome;
+
+  if v_next_status = 'failed' then
+    -- Restore reserved stock on failed sandbox payment
+    update public.products p
+    set stock = p.stock + coalesce((l->>'qty')::int, 0)
+    from jsonb_array_elements(v_order.lines) l
+    where p.id = (l->>'product_id')::uuid;
+  end if;
 
   insert into public.payments (order_id, user_id, provider, provider_ref, amount, currency, status, sandbox)
   values (v_order.id, v_uid, 'sandbox', 'SBX-' || substring(v_order.id::text from 1 for 8), v_order.amount, v_order.currency, v_next_status, true)
@@ -683,6 +788,37 @@ exception when insufficient_privilege then
   null;
 end $$;
 
+do $$
+begin
+  if exists (select 1 from information_schema.tables where table_schema = 'storage' and table_name = 'objects') then
+    drop policy if exists avatars_own_rw on storage.objects;
+    create policy avatars_own_rw on storage.objects for all
+      using (bucket_id = 'avatars' and auth.uid()::text = (storage.foldername(name))[1])
+      with check (bucket_id = 'avatars' and auth.uid()::text = (storage.foldername(name))[1]);
+
+    drop policy if exists public_assets_read on storage.objects;
+    create policy public_assets_read on storage.objects for select
+      using (bucket_id = 'public-assets');
+
+    drop policy if exists public_assets_admin on storage.objects;
+    create policy public_assets_admin on storage.objects for all
+      using (bucket_id = 'public-assets' and public.is_admin())
+      with check (bucket_id = 'public-assets' and public.is_admin());
+
+    drop policy if exists course_materials_admin on storage.objects;
+    create policy course_materials_admin on storage.objects for all
+      using (bucket_id = 'course-materials' and public.is_admin())
+      with check (bucket_id = 'course-materials' and public.is_admin());
+
+    drop policy if exists digital_products_admin on storage.objects;
+    create policy digital_products_admin on storage.objects for all
+      using (bucket_id = 'digital-products' and public.is_admin())
+      with check (bucket_id = 'digital-products' and public.is_admin());
+  end if;
+exception when insufficient_privilege then
+  null;
+end $$;
+
 -- ---------------------------------------------------------------------------
 -- 7. Indexes & Realtime publication
 -- ---------------------------------------------------------------------------
@@ -703,6 +839,7 @@ on conflict (key) do nothing;
 grant execute on function public.is_org_manager(uuid) to authenticated;
 grant execute on function public.deactivate_own_account() to authenticated;
 grant execute on function public.get_quiz_questions(uuid) to anon, authenticated;
+grant execute on function public.verify_certificate(text) to anon, authenticated;
 grant execute on function public.trainer_assigned_learners() to authenticated;
 grant execute on function public.create_order(text, text, text, numeric, numeric, numeric, numeric, numeric, text, text, jsonb, text) to authenticated;
 grant execute on function public.record_sandbox_payment(uuid, text) to authenticated;

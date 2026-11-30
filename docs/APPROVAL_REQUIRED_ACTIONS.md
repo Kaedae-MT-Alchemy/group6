@@ -1,17 +1,14 @@
 # Alchemy360 — Actions Requiring Explicit Human Approval
 
-None of the following external, destructive, financial, or production-impacting actions have been executed automatically:
+Before Stages 3–9 can execute against a real staging Supabase backend, please approve and/or supply:
 
-1. **Remote Supabase Database Migrations**
-   - *Action*: Apply `supabase/migrations/0001_init.sql` and `supabase/migrations/0002_hardening_and_features.sql` to your Supabase project (`supabase db push` or SQL Editor).
-   - *Risk*: Modifies remote schema, RPCs, triggers, and RLS policies.
-2. **Supabase Edge Functions Deployment & Secrets**
-   - *Action*: Deploy `signed-download`, `payment-webhook`, and `send-email` and configure `SUPABASE_SERVICE_ROLE_KEY`, `PAYMENT_WEBHOOK_SECRET`, and `RESEND_API_KEY`.
-   - *Risk*: Enables server-side file signing, webhook handling, and outbound emails.
-3. **Production Environment Secrets (`SUPABASE_URL`, `SUPABASE_ANON_KEY`)**
-   - *Action*: Create `config/dev.json` / `config/prod.json` (git-ignored) and set GitHub Actions repository variables/secrets if you want the GitHub Pages deployment connected to a live Supabase project.
-4. **Live Payment Gateway Activation (Malaysia)**
-   - *Action*: Register and configure a live Billplz / ToyyibPay / Stripe Malaysia account, set `PAYMENT_SANDBOX=false`, and toggle `feature_flags.payments_sandbox = false`.
-   - *Risk*: Processes real financial transactions.
-5. **Production Deployment of These New Changes to `main`**
-   - *Action*: Pushing these local commits to `origin/main` triggers `.github/workflows/deploy.yml` (GitHub Pages deployment). Local changes are ready for your review before pushing.
+1. **Staging Supabase Project Credentials**
+   - Provide `SUPABASE_URL` and publishable `SUPABASE_ANON_KEY` for a dedicated **staging** Supabase project (copy into git-ignored `config/staging.json`).
+   - Optionally provide dedicated staging test accounts (`TEST_LEARNER_EMAIL`, `TEST_EMPLOYER_EMAIL`, `TEST_TRAINER_EMAIL`, `TEST_ADMIN_EMAIL`) or approve creating test users in staging Auth.
+2. **Apply Database Migrations to Staging**
+   - *Action*: Execute `supabase/migrations/0001_init.sql` followed by `supabase/migrations/0002_hardening_and_features.sql` against the staging database.
+   - *Risk*: Modifies remote staging schema, triggers, RPCs, storage buckets, and RLS policies.
+3. **Deploy Edge Functions & Test Secrets to Staging**
+   - *Action*: Deploy `signed-download`, `payment-webhook`, and `send-email`, and set staging secrets (`SUPABASE_SERVICE_ROLE_KEY`, `PAYMENT_WEBHOOK_SECRET`, `EMAIL_WORKER_SECRET`, optional test `RESEND_API_KEY`).
+4. **Production Deployment / Live Payments (Hold Until Staging Passes)**
+   - Do not apply to production or push to `origin/main` / activate live Billplz/email until staging Stages 4–9 pass.

@@ -1,10 +1,11 @@
 // Supabase Edge Function: payment-webhook
 // Verifies gateway HMAC signature (e.g. Billplz X-Signature / Stripe),
 // enforces idempotency via payment_webhook_events, updates order & payment
-// status, grants digital entitlements, and queues confirmation emails.
+// status, restores stock on failure, grants digital entitlements, and queues emails.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 async function verifyHmacSha256(secret: string, payload: string, signatureHex: string): Promise<boolean> {
+  if (!signatureHex) return false;
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
     'raw',
@@ -43,7 +44,16 @@ Deno.serve(async (req) => {
     });
   }
 
-  const body = JSON.parse(rawBody);
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(rawBody) as Record<string, unknown>;
+  } catch {
+    return new Response(JSON.stringify({ error: 'Invalid JSON payload' }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
   const provider = String(body.provider ?? 'billplz');
   const eventId = String(body.event_id ?? '');
   const orderId = String(body.order_id ?? '');
@@ -61,6 +71,20 @@ Deno.serve(async (req) => {
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
   );
 
+  // Verify referenced order exists before logging webhook event
+  const { data: order } = await admin
+    .from('orders')
+    .select('id, user_id, display_id, customer_email, amount, currency, status, lines')
+    .eq('id', orderId)
+    .maybeSingle();
+
+  if (!order) {
+    return new Response(JSON.stringify({ error: 'Order not found' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
   // Idempotency guard: ignore duplicate webhook deliveries.
   const { error: dupErr } = await admin.from('payment_webhook_events').insert({
     provider,
@@ -77,21 +101,29 @@ Deno.serve(async (req) => {
   }
 
   const nextStatus = paid ? 'paid' : 'failed';
-  await admin.from('orders').update({
+
+  await admin.from('payments').insert({
+    order_id: order.id,
+    user_id: order.user_id,
+    provider,
+    provider_ref: eventId,
+    idempotency_key: `${provider}:${eventId}`,
+    amount: order.amount,
+    currency: order.currency ?? 'MYR',
     status: nextStatus,
-    payment_provider: provider,
-    payment_reference: eventId,
-    updated_at: new Date().toISOString(),
-  }).eq('id', orderId);
+    sandbox: Boolean(body.sandbox),
+    metadata: body,
+  });
 
-  if (paid) {
-    const { data: order } = await admin
-      .from('orders')
-      .select('id, user_id, display_id, customer_email, amount, lines')
-      .eq('id', orderId)
-      .maybeSingle();
+  if (order.status === 'pending') {
+    await admin.from('orders').update({
+      status: nextStatus,
+      payment_provider: provider,
+      payment_reference: eventId,
+      updated_at: new Date().toISOString(),
+    }).eq('id', orderId);
 
-    if (order?.user_id && Array.isArray(order.lines)) {
+    if (paid && order.user_id && Array.isArray(order.lines)) {
       for (const line of order.lines) {
         if (line.digital && line.product_id) {
           await admin.from('entitlements').upsert(

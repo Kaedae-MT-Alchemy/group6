@@ -24,6 +24,7 @@ The Flutter app reads `SUPABASE_URL` and `SUPABASE_ANON_KEY` at compile/run time
 
 Templates are provided in `config/` and `.env.example` (real `config/*.json` files are git-ignored):
 - `config/dev.env.example.json` → copy to `config/dev.json`
+- `config/test.env.example.json` → copy to `config/test.json`
 - `config/staging.env.example.json` → copy to `config/staging.json`
 - `config/prod.env.example.json` → copy to `config/prod.json`
 
