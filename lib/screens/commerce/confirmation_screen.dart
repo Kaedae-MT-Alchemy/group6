@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/app_config.dart';
 import '../../core/backend.dart';
@@ -30,17 +31,47 @@ class _ConfirmationScreenState extends ConsumerState<ConfirmationScreen> {
     final res = await ref
         .read(orderRepositoryProvider)
         .recordSandboxPayment(order.id, outcome: outcome);
+    if (mounted) {
+      res.when(
+        success: (updated) {
+          setState(() {
+            _busy = false;
+            _updatedOrder = updated;
+          });
+          ref.read(ordersProvider.notifier).refresh();
+          ref.read(libraryProvider.notifier).refresh();
+        },
+        failure: (f) {
+          setState(() {
+            _busy = false;
+            _error = f.message;
+          });
+        },
+      );
+    }
+  }
+
+  Future<void> _payViaGateway(Order order) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final res = await ref
+        .read(orderRepositoryProvider)
+        .createPaymentCheckout(order.id);
     if (!mounted) return;
-    res.when(
-      success: (updated) {
-        setState(() {
-          _busy = false;
-          _updatedOrder = updated;
-        });
-        ref.read(ordersProvider.notifier).refresh();
-        ref.read(libraryProvider.notifier).refresh();
+    await res.when(
+      success: (session) async {
+        setState(() => _busy = false);
+        final uri = Uri.tryParse(session.url);
+        if (uri == null || !await canLaunchUrl(uri)) {
+          if (!mounted) return;
+          setState(() => _error = 'Could not launch payment link on this device.');
+          return;
+        }
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
       },
-      failure: (f) {
+      failure: (f) async {
         setState(() {
           _busy = false;
           _error = f.message;
@@ -179,10 +210,7 @@ class _ConfirmationScreenState extends ConsumerState<ConfirmationScreen> {
                       _Info(label: 'Date', value: order.date),
                   ],
                 ),
-                if (isPending &&
-                    AppConfig.paymentSandbox &&
-                    !AppConfig.isProduction &&
-                    Backend.isConfigured) ...[
+                if (isPending && Backend.isConfigured) ...[
                   const SizedBox(height: 22),
                   Container(
                     width: double.infinity,
@@ -195,16 +223,18 @@ class _ConfirmationScreenState extends ConsumerState<ConfirmationScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Sandbox payment verification',
-                          style: TextStyle(
+                        Text(
+                          AppConfig.paymentSandbox && !AppConfig.isProduction
+                              ? 'Payment & sandbox verification'
+                              : 'Complete online payment',
+                          style: const TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: 14,
                               color: AppColors.ink),
                         ),
                         const SizedBox(height: 6),
                         const Text(
-                          'Live payments complete via signed gateway webhook. In sandbox mode you can simulate a paid or failed outcome on the server.',
+                          'Payments settle securely via signed gateway webhook and unlock your downloads automatically.',
                           style: TextStyle(
                               fontSize: 13, height: 1.5, color: AppColors.ink),
                         ),
@@ -224,20 +254,31 @@ class _ConfirmationScreenState extends ConsumerState<ConfirmationScreen> {
                             PrimaryButton(
                               label: _busy
                                   ? 'Processing…'
-                                  : 'Complete sandbox payment',
-                              icon: Icons.verified_rounded,
+                                  : 'Pay online (Billplz)',
+                              icon: Icons.open_in_new_rounded,
                               compact: true,
                               onPressed: _busy
                                   ? () {}
-                                  : () => _sandboxPay(order, OrderStatus.paid),
+                                  : () => _payViaGateway(order),
                             ),
-                            GhostButton(
-                              label: 'Simulate failed payment',
-                              compact: true,
-                              onPressed: _busy
-                                  ? () {}
-                                  : () => _sandboxPay(order, OrderStatus.failed),
-                            ),
+                            if (AppConfig.paymentSandbox &&
+                                !AppConfig.isProduction) ...[
+                              GhostButton(
+                                label: 'Complete sandbox payment',
+                                compact: true,
+                                onPressed: _busy
+                                    ? () {}
+                                    : () => _sandboxPay(order, OrderStatus.paid),
+                              ),
+                              GhostButton(
+                                label: 'Simulate failed payment',
+                                compact: true,
+                                onPressed: _busy
+                                    ? () {}
+                                    : () =>
+                                        _sandboxPay(order, OrderStatus.failed),
+                              ),
+                            ],
                           ],
                         ),
                       ],

@@ -7,7 +7,6 @@ import '../../core/backend.dart';
 import '../../data/brand_data.dart';
 import '../../state/learning_providers.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/app_shell.dart';
 import '../../widgets/common.dart';
 
 class DigitalLibraryScreen extends ConsumerStatefulWidget {
@@ -140,12 +139,10 @@ class _DigitalLibraryScreenState extends ConsumerState<DigitalLibraryScreen> {
   Widget build(BuildContext context) {
     final lib = ref.watch(libraryProvider);
 
-    return AppShell(
-      route: '/library',
-      child: Band(
-        color: AppColors.bg,
-        padding: const EdgeInsets.symmetric(vertical: 42),
-        child: Column(
+    return Band(
+      color: AppColors.bg,
+      padding: const EdgeInsets.symmetric(vertical: 42),
+      child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Wrap(
@@ -429,7 +426,6 @@ class _DigitalLibraryScreenState extends ConsumerState<DigitalLibraryScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 }

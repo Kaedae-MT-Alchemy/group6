@@ -127,15 +127,18 @@ class _TopBar extends StatelessWidget {
               const SizedBox(width: 28),
               if (wide)
                 Expanded(
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < Brand.navLabels.length; i++)
-                        _NavLink(
-                          label: Brand.navLabels[i],
-                          active: route == Brand.navRoutes[i],
-                          onTap: () => onGo(Brand.navRoutes[i]),
-                        ),
-                    ],
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < Brand.navLabels.length; i++)
+                          _NavLink(
+                            label: Brand.navLabels[i],
+                            active: route == Brand.navRoutes[i],
+                            onTap: () => onGo(Brand.navRoutes[i]),
+                          ),
+                      ],
+                    ),
                   ),
                 )
               else

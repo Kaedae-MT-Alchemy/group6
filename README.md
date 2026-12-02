@@ -1,65 +1,55 @@
-﻿# MT Alchemy â€” Corporate Platform Prototype
+# MT Alchemy — Alchemy360
 
-Flutter UI prototype for the MT Alchemy corporate platform
-(consultancy Â· training Â· organisational development Â· store Â· LMS Â· portals).
+Corporate people-development, training, upskilling, LMS, commerce, and coaching platform built with **Flutter**, **Riverpod**, **Supabase** (PostgreSQL + Auth + RLS + Storage + Realtime), and **Supabase Edge Functions**.
 
-## Run
+- **GitHub Repository**: https://github.com/Muraripothuru/MtAlchemy360
+- **Published Web App (GitHub Pages)**: https://muraripothuru.github.io/MtAlchemy360/
+
+---
+
+## Core Features
+
+- **Public Website**: Home, About, Services, Learning Hub (`/upskilling`), Store (`/store`), Insights (`/insights`), and Contact (`/contact`) with responsive `AppShell` navigation and footer.
+- **Contact Integrations**: Clickable WhatsApp links (`https://wa.me/<digits>` + separate Call `tel:` actions) and Gmail compose (`https://mail.google.com/mail/?view=cm&to=...`) with encoded `mailto:` and clipboard fallbacks.
+- **LMS & Course Video Player**: Cross-platform `CourseVideoPlayer` (`video_player`, Web + Android), signed private `course-materials` URLs for enrolled learners/trainers, resume tracking, server-enforced `>= 85%` video watch completion rules, server-graded 5-question quizzes, and verifiable certificates (`/certificate`).
+- **Role-Based Portals (`PortalShell`)**: Separate RBAC-guarded areas for **Learner** (`/dashboard`), **Employer** (`/employer`, `/employer/employees`, `/employer/assign`, `/employer/reports`), **Trainer** (`/trainer`), and **Administrator** (`/admin`).
+- **E-Commerce & Payments**: Cart, coupon validation, server-authoritative order creation (`create_order`), hosted Billplz Malaysia checkout Edge Function (`create-payment-checkout`), HMAC-verified webhooks (`payment-webhook`), sandbox testing controls (non-production only), and signed `DigitalLibraryScreen` downloads (`signed-download`).
+- **AI Assistant**: Authenticated, persistently rate-limited server-side assistant (`ai-assistant` Edge Function supporting OpenAI, Gemini, or Anthropic via server secrets) accessible via responsive `AiAssistantFab`.
+
+---
+
+## Architecture & Tech Stack
+
+- **Frontend**: Flutter Web & Android, Riverpod (`lib/state/`), Repository pattern (`lib/repositories/`), typed `Result<T>` / `AppFailure` error handling (`lib/core/`), explicit backend lifecycle (`BackendStatus` / `BackendStatusBanner`).
+- **Backend (`supabase/`)**:
+  - Migrations `0001_init.sql` → `0005_rpc_privilege_hardening.sql` (Postgres tables, triggers, FKs, indexes, RLS, `SECURITY DEFINER` RPCs with `PUBLIC`/`anon` privileges revoked from sensitive functions, atomic webhook & AI quota tables).
+  - Edge Functions: `signed-download`, `create-payment-checkout`, `payment-webhook`, `send-email`, `ai-assistant`.
+
+---
+
+## Local Setup & Environment Configuration
+
+Copy a template from `config/*.example.json` into a git-ignored `config/*.json` file (`dev.json`, `staging.json`, or `prod.json` — never commit real keys):
 
 ```bash
 flutter pub get
-flutter analyze
-flutter test
-flutter run -d chrome   # or: windows / android / edge
+flutter run -d chrome --dart-define-from-file=config/dev.json
 ```
 
-## What is included
-
-- Public site: Home, About, Services, Upskilling (Learning Hub),
-  Store, Insights, Contact â€” responsive (`mobile < 700 < tablet < 1080 < desktop`)
-  with shared `AppShell` nav + footer.
-- Commerce: product detail, cart, checkout (validated form + digital /
-  physical shipping logic), confirmation, my orders, digital library.
-- LMS: course detail, course player, quiz (pass mark 4/5 with answer
-  review), certificate preview / issued state, learner dashboard.
-- Portals: employer dashboard, employees, assign course, reports,
-  admin portal â€” all wrapped in the role-based `PortalShell`.
-- Auth: login / register with role routing
-  (Individual â†’ `/dashboard`, Employer/Trainer â†’ `/employer`,
-  Administrator â†’ `/admin`).
-
-## State
-
-`lib/state/app_state.dart` is a `ChangeNotifier` singleton holding the
-prototype state (session, cart, enrolment/progress, orders, digital
-library, employees). `main.dart` wraps `MaterialApp` in a
-`ListenableBuilder` so every `notifyListeners()` rebuilds the UI, and
-checkout is committed atomically via `AppState.checkout()`.
-
-
-## Setup
-
-The app talks to Supabase (Postgres + Auth + Storage + Realtime) when
-configured. Without configuration it runs in an honest demo mode (no real
-auth, payments or persistence).
+### Build & Verify
 
 ```bash
-flutter run \
-  --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \
-  --dart-define=SUPABASE_ANON_KEY=YOUR_ANON_KEY \
-  --dart-define=CONTACT_EMAIL=hello@yourdomain.com \
-  --dart-define=APP_ENV=dev
+flutter analyze
+flutter test
+flutter build web --release --base-href "/MtAlchemy360/"
+flutter build apk --release
 ```
 
-- `SUPABASE_URL` / `SUPABASE_ANON_KEY` - required for real auth, catalog,
-  enrolment, quiz, certificate, order and portal data. The anon key is
-  safe for client use only when Row Level Security is enabled.
-- `CONTACT_EMAIL` - recipient for Gmail contact/compose flows
-  (`--dart-define=CONTACT_EMAIL=you@example.com`). Empty disables prefill.
-- `APP_ENV` - `dev` (default) or `production`.
+Latest verified local baseline: **51/51** tests passing (`flutter test`), **0** analyzer issues (`flutter analyze`), Web release bundle built cleanly (`build/web`), and Android `.apk` / `.aab` release tooling configured (`android/key.properties.example`).
 
-Database schema, RLS policies and RPCs live in `supabase/migrations/0001_init.sql`.
-## Verify
+---
 
-- `flutter analyze` â€” no issues.
-- `flutter test` â€” brand palette, portal-route wrapping and content
-  completeness checks pass (`test/widget_test.dart`).
+## Deployment & Remaining Backend Requirements
+
+- **Web Hosting**: Pushing to `main` runs `.github/workflows/deploy.yml` and deploys `build/web` to GitHub Pages (`https://muraripothuru.github.io/MtAlchemy360/`).
+- **Staging & Live Supabase Backend**: Detailed steps live in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/ENVIRONMENT_SETUP.md](docs/ENVIRONMENT_SETUP.md), and [docs/PRODUCTION_OPERATIONS.md](docs/PRODUCTION_OPERATIONS.md). Live staging DB migration (`0001`–`0005`), Edge Function secret provisioning (`SUPABASE_SERVICE_ROLE_KEY`, `AI_API_KEY`, `BILLPLZ_*`, `RESEND_API_KEY`), private Storage media upload, and live Billplz/Resend end-to-end validation remain pending external credentials and approval.

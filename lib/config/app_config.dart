@@ -90,8 +90,10 @@ class AppConfig {
     required String url,
     required String anonKey,
     AppEnvironment? env,
+    bool? sandboxEnabled,
   }) {
     final activeEnv = env ?? environment;
+    final sandbox = sandboxEnabled ?? paymentSandbox;
     final missing = <String>[];
     final invalid = <String>[];
 
@@ -107,6 +109,11 @@ class AppConfig {
       missing.add('SUPABASE_ANON_KEY');
     } else if (_isPlaceholderKey(trimmedKey)) {
       invalid.add('SUPABASE_ANON_KEY');
+    }
+
+    // Prevent staging/sandbox configuration from shipping into production builds.
+    if (activeEnv == AppEnvironment.production && sandbox) {
+      invalid.add('PAYMENT_SANDBOX');
     }
 
     return ConfigValidationResult(missingKeys: missing, invalidKeys: invalid);
@@ -133,6 +140,10 @@ class AppConfig {
     final lower = value.toLowerCase();
     if (lower.contains('your_project') ||
         lower.contains('your-project') ||
+        lower.contains('your_dev_project') ||
+        lower.contains('your_test_or_staging_project') ||
+        lower.contains('your_staging_project') ||
+        lower.contains('your_prod_project') ||
         lower.contains('example.supabase.co') ||
         lower.contains('<')) {
       return false;
@@ -156,6 +167,10 @@ class AppConfig {
     if (value.length < 20) return true;
     return lower.contains('your_anon_key') ||
         lower.contains('your-anon-key') ||
+        lower.contains('your_dev_supabase') ||
+        lower.contains('your_test_supabase') ||
+        lower.contains('your_staging_supabase') ||
+        lower.contains('your_prod_supabase') ||
         lower.contains('placeholder') ||
         lower.contains('<');
   }

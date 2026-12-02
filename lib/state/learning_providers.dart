@@ -122,7 +122,10 @@ class EnrolmentNotifier extends Notifier<EnrolmentState> {
   }
 
   Future<Result<double>> completeLesson(
-      String courseId, String lessonId) async {
+    String courseId,
+    String lessonId, {
+    double watchedRatio = 1.0,
+  }) async {
     if (!ref.read(backendConfiguredProvider)) {
       if (AppConfig.isProduction) {
         return const Failure(AppFailure.unconfigured());
@@ -143,9 +146,11 @@ class EnrolmentNotifier extends Notifier<EnrolmentState> {
       return Success(nextProgress);
     }
 
-    final result = await ref
-        .read(progressRepositoryProvider)
-        .completeLesson(courseId: courseId, lessonId: lessonId);
+    final result = await ref.read(progressRepositoryProvider).completeLesson(
+          courseId: courseId,
+          lessonId: lessonId,
+          watchedRatio: watchedRatio,
+        );
     final p = result.dataOrNull;
     if (p != null) {
       final enrolled = Set<String>.from(state.enrolled)..add(courseId);

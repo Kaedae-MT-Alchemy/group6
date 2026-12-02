@@ -67,6 +67,18 @@ class StorageRepository {
     }
   }
 
+  /// Validates storage object keys to prevent path traversal or empty paths.
+  static AppFailure? validateObjectPath(String objectPath) {
+    final trimmed = objectPath.trim();
+    if (trimmed.isEmpty ||
+        trimmed.startsWith('/') ||
+        trimmed.contains('..') ||
+        trimmed.contains('\\')) {
+      return const AppFailure.validation('Invalid storage object path.');
+    }
+    return null;
+  }
+
   Future<Result<String>> signedUrl({
     required String bucket,
     required String objectPath,
@@ -76,10 +88,13 @@ class StorageRepository {
     if (Backend.client.auth.currentUser == null) {
       return const Failure(AppFailure.unauthorized());
     }
+    final pathErr = validateObjectPath(objectPath);
+    if (pathErr != null) return Failure(pathErr);
+    final ttl = expiresInSeconds.clamp(10, 3600);
     try {
       final url = await Backend.client.storage
           .from(bucket)
-          .createSignedUrl(objectPath, expiresInSeconds);
+          .createSignedUrl(objectPath.trim(), ttl);
       return Success(url);
     } on Exception catch (e) {
       return Failure(

@@ -41,13 +41,20 @@ flutter build web --base-href "/MtAlchemy360/" --dart-define-from-file=config/pr
 flutter build apk --release --dart-define-from-file=config/prod.json
 ```
 
-In `APP_ENV=production`, demo-mode fallback is disabled: missing or invalid Supabase config displays an explicit configuration error instead of sample data.
+In `APP_ENV=production`:
+- Demo-mode fallback is disabled: missing or invalid Supabase config displays an explicit configuration error instead of sample data.
+- `PAYMENT_SANDBOX=true` is rejected by `AppConfig.validateValues(...)` so staging/sandbox configuration cannot accidentally mix into production builds.
+- Placeholder values (`YOUR_DEV_PROJECT`, `YOUR_STAGING_PROJECT`, `YOUR_PROD_PROJECT`, `YOUR_STAGING_SUPABASE_...`, etc.) are rejected cleanly.
 
 ## Supabase Edge Function Secrets (Server-Side Only)
 
 Set these via Supabase CLI (`supabase secrets set ...`), **never** in Flutter or GitHub Pages:
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `PAYMENT_WEBHOOK_SECRET`
+- `BILLPLZ_API_KEY` (for `create-payment-checkout` Edge Function)
+- `BILLPLZ_COLLECTION_ID`
+- `BILLPLZ_X_SIGNATURE_KEY`
+- `BILLPLZ_SANDBOX` (`true` in staging sandbox, `false` only in verified live production)
 - `RESEND_API_KEY` (for `send-email` Edge Function)
 - `EMAIL_FROM`
 - `EMAIL_WORKER_SECRET`

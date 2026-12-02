@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/app_config.dart';
 import '../core/result.dart';
 import '../data/models.dart';
 import 'providers.dart';
@@ -157,6 +158,9 @@ final cartProvider = NotifierProvider<CartNotifier, CartState>(CartNotifier.new)
 /// Shipping rate label — configurable when backend provides rates.
 /// Never presented as a live carrier quote.
 final shippingNoticeProvider = Provider<String>((ref) {
+  if (AppConfig.isProduction) {
+    return 'Standard flat-rate shipping: RM15.00.';
+  }
   return 'Standard shipping RM15.00 (sample rate — configure live rates before production).';
 });
 

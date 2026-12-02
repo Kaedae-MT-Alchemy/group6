@@ -1,9 +1,27 @@
+import 'dart:async';
 import 'dart:convert';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/app_config.dart';
 import '../core/backend.dart';
 import '../core/result.dart';
 import '../data/models.dart';
+
+/// Hosted gateway session returned by `create-payment-checkout`.
+class PaymentCheckoutSession {
+  final String url;
+  final String billId;
+  final String provider;
+  final bool sandbox;
+
+  const PaymentCheckoutSession({
+    required this.url,
+    required this.billId,
+    required this.provider,
+    required this.sandbox,
+  });
+}
 
 /// Cart persistence (local cache for UX; server re-validates on checkout).
 class CartRepository {
@@ -115,6 +133,49 @@ class OrderRepository {
     } on Exception catch (e) {
       return Failure(
           AppFailure.fromObject(e, fallback: 'Could not create your order.'));
+    }
+  }
+
+  /// Creates a hosted Malaysia Billplz payment bill for a pending order.
+  Future<Result<PaymentCheckoutSession>> createPaymentCheckout(
+      String orderId) async {
+    if (!Backend.isConfigured) return const Failure(AppFailure.unconfigured());
+    final user = Backend.client.auth.currentUser;
+    if (user == null) return const Failure(AppFailure.unauthorized());
+    final trimmed = orderId.trim();
+    if (trimmed.isEmpty) {
+      return const Failure(AppFailure('Order ID is missing.', code: 'validation'));
+    }
+    try {
+      final res = await Backend.client.functions
+          .invoke('create-payment-checkout', body: {'orderId': trimmed})
+          .timeout(const Duration(seconds: 20));
+      final data = res.data;
+      if (data is Map && data['paymentUrl'] is String) {
+        return Success(PaymentCheckoutSession(
+          url: '${data['paymentUrl']}'.trim(),
+          billId: '${data['billId'] ?? ''}'.trim(),
+          provider: '${data['provider'] ?? 'billplz'}'.trim(),
+          sandbox: data['sandbox'] == true,
+        ));
+      }
+      final msg = data is Map ? data['message']?.toString() : null;
+      return Failure(AppFailure(
+          msg ?? 'Could not open online payment gateway right now.'));
+    } on TimeoutException {
+      return const Failure(AppFailure(
+          'Payment gateway timed out. Try again shortly.',
+          code: 'timeout'));
+    } on FunctionException catch (e) {
+      final details = e.details;
+      final serverMessage =
+          details is Map ? details['message']?.toString().trim() : null;
+      return Failure(AppFailure(
+          serverMessage ?? 'Online payment gateway is unavailable yet.',
+          code: e.status == 503 ? 'unconfigured' : 'gateway_error'));
+    } on Exception catch (e) {
+      return Failure(AppFailure.fromObject(e,
+          fallback: 'Could not initialize payment session.'));
     }
   }
 

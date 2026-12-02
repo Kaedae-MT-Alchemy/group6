@@ -47,8 +47,31 @@ void main() {
         url: 'https://abcdefghijklmno.supabase.co',
         anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.valid_sample_key_12345',
         env: AppEnvironment.production,
+        sandboxEnabled: false,
       );
       expect(prod.isValid, isTrue);
+    });
+
+    test('prevents staging placeholders and sandbox flags from mixing into production',
+        () {
+      final stagingPlaceholder = AppConfig.validateValues(
+        url: 'https://YOUR_STAGING_PROJECT.supabase.co',
+        anonKey: 'YOUR_STAGING_SUPABASE_PUBLISHABLE_ANON_KEY',
+        env: AppEnvironment.staging,
+        sandboxEnabled: true,
+      );
+      expect(stagingPlaceholder.isValid, isFalse);
+      expect(stagingPlaceholder.invalidKeys,
+          containsAll(['SUPABASE_URL', 'SUPABASE_ANON_KEY']));
+
+      final prodWithSandbox = AppConfig.validateValues(
+        url: 'https://abcdefghijklmno.supabase.co',
+        anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.valid_sample_key_12345',
+        env: AppEnvironment.production,
+        sandboxEnabled: true,
+      );
+      expect(prodWithSandbox.isValid, isFalse);
+      expect(prodWithSandbox.invalidKeys, contains('PAYMENT_SANDBOX'));
     });
   });
 

@@ -28,12 +28,16 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
           CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL || 'hello@mtalchemy.my' }}
           APP_ENV: ${{ vars.APP_ENV || 'dev' }}
+          PAYMENT_PROVIDER: ${{ vars.PAYMENT_PROVIDER || 'billplz' }}
+          PAYMENT_SANDBOX: ${{ vars.PAYMENT_SANDBOX || 'true' }}
         run: >
-          flutter build web --base-href "/MtAlchemy360/"
+          flutter build web --release --base-href "/MtAlchemy360/"
           --dart-define=SUPABASE_URL="$SUPABASE_URL"
           --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
           --dart-define=CONTACT_EMAIL="$CONTACT_EMAIL"
           --dart-define=APP_ENV="$APP_ENV"
+          --dart-define=PAYMENT_PROVIDER="$PAYMENT_PROVIDER"
+          --dart-define=PAYMENT_SANDBOX="$PAYMENT_SANDBOX"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web

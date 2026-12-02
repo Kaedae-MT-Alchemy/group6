@@ -60,9 +60,9 @@ Deno.serve(async (req) => {
       });
     }
 
-    const filePath = (ent.products as { file_path?: string } | null)?.file_path;
-    if (!filePath) {
-      return new Response(JSON.stringify({ error: 'Digital asset path is not configured' }), {
+    const filePath = ((ent.products as { file_path?: string } | null)?.file_path ?? '').trim();
+    if (!filePath || filePath.startsWith('/') || filePath.includes('..') || filePath.includes('\\')) {
+      return new Response(JSON.stringify({ error: 'Digital asset path is invalid or not configured' }), {
         status: 404,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
@@ -83,8 +83,8 @@ Deno.serve(async (req) => {
       status: 200,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
-  } catch (err) {
-    return new Response(JSON.stringify({ error: String(err) }), {
+  } catch {
+    return new Response(JSON.stringify({ error: 'Could not generate download link.' }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });

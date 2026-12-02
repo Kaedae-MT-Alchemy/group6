@@ -1,36 +1,35 @@
 # Alchemy360 — Security Audit & Remediation
 
-## Security Audit (`docs/SECURITY_AUDIT.md` & `docs/SECURITY_REMEDIATION.md`)
+## Security Audit Findings Identified & Remediated
 
-### Findings Identified & Remediated in Code / Migrations
+1. **Quiz Correct-Answer Exposure & Concurrency Rate-Limit Race (High)** — `0002_hardening_and_features.sql`, `0004_phase5_security_hardening.sql`
+   - Restricted direct `quiz_questions` `SELECT` to `is_admin()`, exposed safe `get_quiz_questions(p_course_id)` RPC, and added `pg_advisory_xact_lock` in `submit_quiz_attempt` to prevent parallel burst attempts from bypassing the 10 attempts/24h cap.
 
-1. **Quiz Correct-Answer Exposure (High)**
-   - *Before*: `0001_init.sql` allowed `select using (true)` on `quiz_questions`, allowing REST clients to fetch `correct_index`.
-   - *Fix* (`0002_hardening_and_features.sql` + `learning_repository.dart`): Restricted `quiz_questions` direct `SELECT` to `is_admin()` and added `get_quiz_questions(p_course_id)` RPC returning only `id, question, options, sort_order`.
+2. **Client-Supplied Pricing & Negative Quantity Risk in `create_order` (Critical)** — `0002_hardening_and_features.sql`
+   - Server locks product rows `FOR UPDATE`, validates `v_qty > 0`, recomputes subtotal/shipping/coupon/total from database tables, and enforces idempotency keys.
 
-2. **Client-Supplied Pricing & Negative Quantity Risk in `create_order` (Critical)**
-   - *Before*: `create_order` trusted client-supplied `p_subtotal`, `p_discount`, `p_amount`, and `p_status`, did not guard `v_qty <= 0`, and had unprefixed parameter mismatch in `OrderRepository`.
-   - *Fix*: `0002_hardening_and_features.sql` enforces `v_qty > 0`, locks product rows `FOR UPDATE`, recomputes subtotal, shipping, coupon discount, and total from DB tables, forces `pending` (or `paid` only when server total is `0`), and supports `idempotency_key`.
+3. **Atomic Webhook Deduplication & Failure Stock Restoration (High)** — `0004_phase5_security_hardening.sql`, `supabase/functions/payment-webhook/index.ts`
+   - Moved webhook verification post-HMAC transition into atomic `apply_payment_webhook` RPC (restricted strictly to `service_role`), handling unique-violation deduplication (`payment_webhook_events`), order lock (`FOR UPDATE`), digital entitlements, confirmation outbox, and reserved stock restoration on `failed` webhooks.
 
-3. **Org Manager Privilege Escalation on `employees` / `course_assignments` (High)**
-   - *Before*: `0001_init.sql` allowed any user whose `profiles.organization_id` matched to mutate `employees` or `course_assignments`.
-   - *Fix*: Added `is_org_manager(p_org_id)` checking `role in ('employer', 'trainer', 'administrator')` and `is_active = true`.
+4. **Employer Organization Isolation & Multi-Tenant Boundaries (High)** — `0002_hardening_and_features.sql`, `0004_phase5_security_hardening.sql`
+   - Restricted `organizations` `INSERT` (`orgs_insert_employer`) to active `employer` / `administrator` profiles, tightened `employees_org`, `assignments_org`, `orders_own`, and `invite_employee` to `is_org_manager(organization_id)` (`employer`, `trainer`, `administrator`) so regular non-manager org members cannot read peer employee emails or company orders.
 
-4. **Profile Self-Modification & Account Deactivation (Medium)**
-   - *Fix*: Tightened `profiles_update_own` to prevent modifying `role`, `organization_id`, `email_verified`, or `is_active`; added `deactivate_own_account()` RPC.
+5. **Trainer Assignment & Session Spoofing Protection (High — Phase Five)** — `0004_phase5_security_hardening.sql`
+   - Added `is_assigned_trainer(p_course_id)` requiring an active `trainer` row in `course_trainers` (or admin), applied it to `training_sessions_trainer` policies so unassigned users/trainers cannot create/modify sessions on other courses, and restricted `trainer_assigned_learners()` to active `trainer` / `administrator` profiles.
 
-5. **Audit Log & Private Media Storage Access (Medium)**
-   - *Fix*: Added `audit_admin_insert` policy, private storage buckets (`digital-products`, `course-materials`, `avatars`, `certificates`), `StorageRepository.validateUpload` (size + extension), `course_materials_enrolled_read` Storage RLS policy in `0002_hardening_and_features.sql` (restricting private lesson videos to enrolled learners, assigned trainers, or admins via short-lived signed URLs), and `signed-download` Edge Function verifying entitlement ownership.
+6. **Enrollment Progress Tampering, Video Completion & Quiz-Bypass Protection (High — Phases Four & Five)** — `0003_staging_security_and_ai.sql`, `0004_phase5_security_hardening.sql`
+   - Replaced `enrollments_own` (`FOR ALL`) with granular `SELECT`, `INSERT` (`progress = 0`, `completed_lessons = '[]'`), and `UPDATE` (locking `progress` and `completed_lessons` via subquery `WITH CHECK`).
+   - Added `lesson_progress`, `report_lesson_watch`, and server-enforced `record_lesson_completion(uuid, text, numeric)` validating real `course_lessons` membership, rejecting `'quiz'` lesson spoofing (quizzes unlock only via passing `submit_quiz_attempt`), enforcing `>= 0.85` watch ratio on video lessons, and verifying quiz pass inside `issue_certificate`.
 
-6. **Production Demo-Mode Fail-Closed (High)**
-   - *Fix*: `AppConfig.allowDemoFallback` and repositories refuse to serve sample catalogue/enrolment/portal data when `APP_ENV=production` and Supabase is unconfigured.
+7. **Private Storage Path Traversal & TTL Hardening (Medium — Phase Five)** — `lib/repositories/storage_repository.dart`, `supabase/functions/signed-download/index.ts`
+   - Added `StorageRepository.validateObjectPath` + signed URL TTL clamping (`10..3600s`), matching path checks (`..`, leading `/`, `\`) in `signed-download`, and `'course-materials/'` prefix resilience in Storage RLS.
 
-7. **Certificate Enumeration & Non-Manager Employee Invite (High — Stage 1 Audit)**
-   - *Fix*: Dropped `certificates_public_verify` (`using (true)`) and replaced with exact-code `verify_certificate(p_code)` RPC; tightened `invite_employee` RPC to require `is_org_manager(p_organization_id)`.
+8. **AI Persistent Quota & Prompt-Injection Defense (High — Phases Four & Five)** — `0003_staging_security_and_ai.sql`, `supabase/functions/ai-assistant/index.ts`
+   - Enforced advisory-locked persistent DB quota (`check_and_record_ai_usage`: 15 req / 10 min + 60 req / 24h, `service_role` only), expanded prompt-injection / exfiltration patterns, wrapped queries in `<user_query>` tags, removed all PII from system context, capped output at 450 tokens, and fixed `courses.blurb` schema selection.
 
-8. **Edge Function Hardening (`payment-webhook`, `send-email`, `ai-assistant`)**
-   - *Fix*: Added JSON parse guard, order verification, and `payments` insert in `payment-webhook`; administrator/worker-secret auth and HTML escaping in `send-email`; and in `ai-assistant`, enforced authenticated JWT verification, per-user rate limiting, input/history length caps, 18s upstream timeout, user-scoped RLS context queries (preventing access to unenrolled courses or quiz answers), server-side `AI_API_KEY` handling only, and strict non-mutation / non-clinical system instructions.
+9. **Environment Config Isolation (Medium — Phase Five)** — `lib/config/app_config.dart`, `scripts/deploy_staging.ps1`
+   - Added template placeholder rejection (`YOUR_DEV_PROJECT`, `YOUR_STAGING_PROJECT`, `YOUR_PROD_PROJECT`, `YOUR_STAGING_SUPABASE_...`) and rejected `PAYMENT_SANDBOX=true` when `APP_ENV=production`.
 
-### Remaining External Verification Required
-- Apply `0001_init.sql` and `0002_hardening_and_features.sql` to a staging/live Supabase project (requires owner approval) and run multi-role RLS integration checks.
-- Configure `PAYMENT_WEBHOOK_SECRET`, `RESEND_API_KEY`, and `AI_API_KEY` (+ optional `AI_PROVIDER`, `AI_MODEL`) in Supabase Edge Function secrets before enabling live payments, email delivery, or AI chat.
+10. **Strict `PUBLIC`/`anon` RPC Privilege Revocation & Malaysia Billplz Adapter (High — Phase Six Blocker Resolution)** — `0005_rpc_privilege_hardening.sql`, `create-payment-checkout/index.ts`, `payment-webhook/index.ts`
+    - Explicitly revoked PostgreSQL default `PUBLIC` and `anon` execute permissions across all 13 authenticated RPCs (`is_admin`, `is_org_manager`, `is_assigned_trainer`, `deactivate_own_account`, `invite_employee`, `signed_download_url`, `submit_quiz_attempt`, `report_lesson_watch`, `record_lesson_completion`, `issue_certificate`, `trainer_assigned_learners`, `create_order`, `record_sandbox_payment`) and stripped `PUBLIC`/`anon`/`authenticated` from `check_and_record_ai_usage`, `apply_payment_webhook`, `handle_new_user`, and `sync_email_verified`.
+    - Implemented Billplz v3 hosted bill creation (`create-payment-checkout` Edge Function using server-only `BILLPLZ_API_KEY` and `BILLPLZ_COLLECTION_ID`, sandbox or live host toggle) and added Billplz form-encoded `x_signature` HMAC-SHA256 verification alongside raw JSON `x-signature` inside `payment-webhook`.

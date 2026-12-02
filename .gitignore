@@ -40,6 +40,10 @@ config/*.json
 .pub/
 /build/
 /coverage/
+/logs/
+android/key.properties
+*.jks
+*.keystore
 
 # Symbolication related
 app.*.symbols

@@ -1,22 +1,15 @@
-# Alchemy360 — Testing & Verification
+# Alchemy360 — Testing & Verification (Phase 6 Blocker Resolution Gate)
 
-## Executed Commands & Observed Results (Latest Run)
+## Executed Checks & Observed Results (After Final Code Edits)
 
-- `flutter pub add video_player` → Resolved `video_player: 2.14.1` (`video_player_web`, `video_player_android`), exit code `0`.
-- `flutter analyze` → **No issues found!** (ran in `5.9s` after final Dart edit).
-- `flutter test` → **46/46 tests passed!** across 9 test files (`00:03 +46: All tests passed!`, ran after final Dart edit):
-  - `test/all_routes_test.dart`: 26-route mobile layout sweep
-  - `test/portal_routes_test.dart`: 12 authenticated LMS/Commerce/Employer/Trainer/Admin route builds (`1280x900`)
-  - `test/backend_config_test.dart`: `AppConfig.validateValues`, `BackendStatus` distinction, `AppFailure.fromObject`
-  - `test/auth_guards_test.dart`: RBAC `redirectForAccess` matrix, `UserProfile.homeRoute`, `StorageRepository.validateUpload`, `QuizRepository` grading
-  - `test/gmail_links_test.dart`: Gmail `view=cm` compose URI (`to`, `su`, `body`), `mailto:` fallback encoding, `ContactLinks` `wa.me` digit normalization & prefilled text encoding
-  - `test/features_integration_test.dart`: `CourseLessonRepository` preview & URL/Storage path resolution, `CourseVideoPlayer` unavailable/malformed/retry UI states, `AiAssistantRepository` input validation & history trimming, `AiAssistantNotifier` unavailable handling, `AiAssistantFab` responsive modal sheet & disclaimer
-  - `test/staging_live_test.dart`: opt-in live staging test harness (disabled unless `RUN_LIVE_STAGING_TESTS=true`)
-  - `test/smoke_test.dart`: desktop & mobile layout smoke tests for About & Services
-  - `test/widget_test.dart`: brand palette, portal routes, reporting calculations
-- `flutter build web --base-href "/MtAlchemy360/"` → **Built `build\web`** (`119.5s`, exit code `0`; Wasm dry run succeeded).
-- `flutter build apk --release` → **Built `build\app\outputs\flutter-apk\app-release.apk` (58.7MB)** (`175.2s`, exit code `0`).
-- Sample MP4 CORS/reachability check (`curl.exe -sI https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4`) → `HTTP/1.1 200 OK`, `Content-Type: video/mp4`, `Access-Control-Allow-Origin: *`.
+- `flutter analyze` → **No issues found!** (`4.2s`).
+- `flutter test` → **51/51 tests passed!** across 9 test files (`00:02 +51: All tests passed!`), including new regression tests in `test/features_integration_test.dart` (`OrderRepository.createPaymentCheckout` fail-closed) and updated `test/staging_live_test.dart` (`anon` blocked from sensitive RPCs such as `create_order`).
+- `flutter build web --release --base-href "/MtAlchemy360/"` → **Built `build\web`** (`47.9s`, exit code `0`, Wasm dry run succeeded).
+- `build\web` artifact secret scan (including `BILLPLZ_API_KEY`, `BILLPLZ_X_SIGNATURE_KEY`, `AI_API_KEY`, `PAYMENT_WEBHOOK_SECRET`, `RESEND_API_KEY`, `service_role`) → **0 matches**.
+- `Get-Command .\scripts\deploy_staging.ps1` → PowerShell syntax OK (`exit 0`).
 
-## Not Yet Run (Requires Live Backend / Device / Approval)
-- Live Supabase staging verification (`test/staging_live_test.dart` with `RUN_LIVE_STAGING_TESTS=true`), multi-role RLS isolation, live Storage signed-URL streaming from private `course-materials` bucket, live `ai-assistant` Edge Function responses with configured `AI_API_KEY`, and physical Android device / interactive browser playback smoke testing.
+## Prior Android Builds (Before Final `order_repository.dart` / `confirmation_screen.dart` Billplz Edit)
+- `flutter build apk --release` (`58.8MB`, `96.6s`) and `flutter build appbundle --release` (`57.6MB`, `24.4s`) passed in Phase 7 prior to the Billplz adapter UI wiring.
+
+## Blocked Live Tests (Phase 6 Items 7, 8, 9, 10, 11)
+- `flutter test test/staging_live_test.dart --dart-define=RUN_LIVE_STAGING_TESTS=true ...` has **not** executed yet (`config/staging.json` absent; awaiting Supabase staging credentials, provider test secrets, and deployment approval).

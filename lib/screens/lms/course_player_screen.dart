@@ -34,6 +34,7 @@ class _CoursePlayerScreenState extends ConsumerState<CoursePlayerScreen> {
   String? _resolvedVideoUrl;
   String? _videoError;
   bool _videoWatchedEnough = false;
+  double _maxWatchedRatio = 0.0;
   Duration _resumeDuration = Duration.zero;
 
   @override
@@ -85,6 +86,7 @@ class _CoursePlayerScreenState extends ConsumerState<CoursePlayerScreen> {
     if (_lessons.isEmpty || _module >= _lessons.length) return;
     final lesson = _lessons[_module];
     _videoWatchedEnough = !lesson.isVideo;
+    _maxWatchedRatio = lesson.isVideo ? 0.0 : 1.0;
     if (!lesson.isVideo) {
       setState(() {
         _resolvedVideoUrl = null;
@@ -137,9 +139,14 @@ class _CoursePlayerScreenState extends ConsumerState<CoursePlayerScreen> {
     }
 
     setState(() => _saving = true);
+    final watchedRatio = !lesson.isVideo
+        ? 1.0
+        : (fromPlayback || _videoWatchedEnough)
+            ? (_maxWatchedRatio >= 0.85 ? _maxWatchedRatio : 0.85)
+            : _maxWatchedRatio;
     final res = await ref
         .read(enrolmentProvider.notifier)
-        .completeLesson(course.id, lesson.id);
+        .completeLesson(course.id, lesson.id, watchedRatio: watchedRatio);
     if (!mounted) return;
     setState(() => _saving = false);
 
@@ -458,10 +465,17 @@ class _CoursePlayerScreenState extends ConsumerState<CoursePlayerScreen> {
               initialPosition: _resumeDuration,
               onRefreshSource: _resolveCurrentLessonVideo,
               onProgressRatio: (ratio) {
+                if (ratio > _maxWatchedRatio) _maxWatchedRatio = ratio;
+                if (ratio >= 0.85) _videoWatchedEnough = true;
                 if (Backend.isConfigured) {
                   ref.read(progressRepositoryProvider).saveResumePosition(
                         course.id,
                         ((_module + ratio) / _lessons.length).clamp(0.0, 1.0),
+                      );
+                  ref.read(progressRepositoryProvider).reportLessonWatch(
+                        courseId: course.id,
+                        lessonId: lesson.id,
+                        watchedRatio: ratio,
                       );
                 }
               },

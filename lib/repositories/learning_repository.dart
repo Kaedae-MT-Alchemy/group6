@@ -211,6 +211,7 @@ class ProgressRepository {
           'enrolled_at': DateTime.now().toUtc().toIso8601String(),
         },
         onConflict: 'user_id,course_id',
+        ignoreDuplicates: true,
       );
       return const Success(null);
     } on Exception catch (e) {
@@ -255,10 +256,34 @@ class ProgressRepository {
     }
   }
 
-  /// Record lesson completion; server recomplies progress percentage.
+  /// Report lesson watch telemetry cleanly to enforce server-side completion rules.
+  Future<Result<void>> reportLessonWatch({
+    required String courseId,
+    required String lessonId,
+    required double watchedRatio,
+    int resumeSeconds = 0,
+  }) async {
+    if (!Backend.isConfigured) return const Success(null);
+    final user = Backend.client.auth.currentUser;
+    if (user == null) return const Success(null);
+    try {
+      await Backend.client.rpc('report_lesson_watch', params: {
+        'p_course_id': courseId,
+        'p_lesson_id': lessonId,
+        'p_watched_ratio': watchedRatio.clamp(0.0, 1.0),
+        'p_resume_seconds': resumeSeconds < 0 ? 0 : resumeSeconds,
+      });
+      return const Success(null);
+    } on Exception {
+      return const Success(null);
+    }
+  }
+
+  /// Record lesson completion; server recomputes progress and validates watch ratio.
   Future<Result<double>> completeLesson({
     required String courseId,
     required String lessonId,
+    double watchedRatio = 0.0,
   }) async {
     if (!Backend.isConfigured) return const Failure(AppFailure.unconfigured());
     final user = Backend.client.auth.currentUser;
@@ -267,6 +292,7 @@ class ProgressRepository {
       final row = await Backend.client.rpc('record_lesson_completion', params: {
         'p_course_id': courseId,
         'p_lesson_id': lessonId,
+        'p_watched_ratio': watchedRatio.clamp(0.0, 1.0),
       });
       if (row is Map && row['progress'] != null) {
         return Success(((row['progress'] as num).toDouble()).clamp(0, 1));
