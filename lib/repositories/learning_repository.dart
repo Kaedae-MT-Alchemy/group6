@@ -1,6 +1,8 @@
+import '../config/app_config.dart';
 import '../core/backend.dart';
 import '../core/result.dart';
 import '../data/models.dart';
+import 'storage_repository.dart';
 
 /// Quiz questions without answers + server-side grading.
 ///
@@ -389,5 +391,160 @@ class CertificateRepository {
       return Failure(
           AppFailure.fromObject(e, fallback: 'Could not verify that certificate.'));
     }
+  }
+}
+
+/// Course lessons & protected Storage video URL resolution.
+class CourseLessonRepository {
+  /// Public, CORS-enabled MP4 video used in offline preview when no backend
+  /// lessons are configured yet.
+  static const String sampleAccessibleVideoUrl =
+      'https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4';
+
+  /// Builds local lesson records from static course metadata when offline or
+  /// before course_lessons rows are seeded in Supabase.
+  List<CourseLesson> previewLessons(
+    String courseId, {
+    bool includeSampleVideo = true,
+  }) {
+    final modules = _modulesForCourse(courseId);
+    return [
+      for (var i = 0; i < modules.length; i++)
+        CourseLesson(
+          id: '$courseId-module-${i + 1}',
+          courseId: courseId,
+          moduleIndex: i,
+          title: modules[i],
+          lessonType: i == 0 ? 'video' : 'reading',
+          durationMinutes: i == 0 ? 12 : 18,
+          videoUrl: (i == 0 && includeSampleVideo)
+              ? sampleAccessibleVideoUrl
+              : null,
+          sortOrder: i,
+        ),
+    ];
+  }
+
+  List<String> _modulesForCourse(String courseId) {
+    final normalized = courseId.trim();
+    // Avoid importing brand_data directly here unless needed; resolve via
+    // simple fallback list if caller only passes ID.
+    return _knownCourseModules[normalized] ??
+        const [
+          'Module 1: Core Foundations',
+          'Module 2: Guided Application',
+          'Module 3: Workplace Practice',
+          'Module 4: Reflection & Assessment',
+        ];
+  }
+
+  static const Map<String, List<String>> _knownCourseModules = {
+    'eq-foundations': [
+      'Module 1: What Emotional Intelligence Really Is',
+      'Module 2: The Triggers & Emotional Hijacks Audit',
+      'Module 3: Regulating Stress Under Pressure',
+      'Module 4: Empathy, Deep Listening & Psych Safety',
+      'Module 5: Your 30-Day EQ Habit Loop',
+    ],
+    'lead-through-change': [
+      'Module 1: Why People Resist Change (and What Helps)',
+      'Module 2: Framing Uncertainty Clearly',
+      'Module 3: Holding Coaching Conversations Under Pressure',
+      'Module 4: Sustaining Momentum Without Burnout',
+    ],
+    'psych-safety-teams': [
+      'Module 1: Four Stages of Psychological Safety',
+      'Module 2: How Leaders Quietly Shut Down Voice',
+      'Module 3: Running Safe & Sharp Retrospectives',
+      'Module 4: Addressing Silence, Conflict & Bias',
+    ],
+    'compassionate-resilience': [
+      'Module 1: The Stress Cycle & Burnout Markers',
+      'Module 2: Boundaries Without Guilt',
+      'Module 3: Energy Recovery Micro-Rituals',
+      'Module 4: Personal Resilience Charter',
+    ],
+  };
+
+  /// Loads ordered lessons for [courseId]. Returns a failure in production if
+  /// the backend is unconfigured or if the query fails.
+  Future<Result<List<CourseLesson>>> lessonsForCourse(String courseId) async {
+    final trimmed = courseId.trim();
+    if (trimmed.isEmpty) {
+      return const Failure(AppFailure('Course ID is missing.'));
+    }
+    if (!Backend.isConfigured) {
+      if (AppConfig.isProduction) {
+        return const Failure(AppFailure.unconfigured());
+      }
+      return Success(previewLessons(trimmed, includeSampleVideo: true));
+    }
+
+    try {
+      final rows = await Backend.client
+          .from('course_lessons')
+          .select()
+          .eq('course_id', trimmed)
+          .order('sort_order', ascending: true);
+      if (rows.isEmpty) {
+        return Success(
+          previewLessons(
+            trimmed,
+            includeSampleVideo: !AppConfig.isProduction,
+          ),
+        );
+      }
+      return Success([
+        for (final r in rows) CourseLesson.fromJson(r),
+      ]);
+    } on Exception catch (e) {
+      return Failure(
+        AppFailure.fromObject(e, fallback: 'Could not load course lessons.'),
+      );
+    }
+  }
+
+  /// Resolves a playable video URL for [lesson], signing private Storage paths
+  /// on `course-materials` so only authorized learners/trainers can stream.
+  Future<Result<String>> resolveVideoUrl(CourseLesson lesson) async {
+    final raw = lesson.videoUrl?.trim() ?? '';
+    if (raw.isEmpty) {
+      return const Failure(
+        AppFailure('No video source is configured for this lesson.'),
+      );
+    }
+
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      final uri = Uri.tryParse(raw);
+      if (uri == null || uri.host.isEmpty) {
+        return const Failure(
+          AppFailure('The video URL for this lesson is malformed.'),
+        );
+      }
+      return Success(uri.toString());
+    }
+
+    if (!Backend.isConfigured) {
+      return const Failure(
+        AppFailure.unconfigured(
+          'Connect the live backend to stream protected course videos.',
+        ),
+      );
+    }
+
+    final objectPath = raw.startsWith('course-materials/')
+        ? raw.substring('course-materials/'.length)
+        : raw;
+    if (objectPath.trim().isEmpty) {
+      return const Failure(
+        AppFailure('The course video path is invalid.'),
+      );
+    }
+
+    return StorageRepository().signedUrl(
+      bucket: 'course-materials',
+      objectPath: objectPath,
+      expiresInSeconds: 3600,
+    );
   }
 }

@@ -303,7 +303,7 @@ class _LearnerPath extends StatelessWidget {
 
   static const steps = [
     ('Register', 'Create your learner profile in under a minute.'),
-    ('Browse & enrol', 'Pick a course — enrolment is instant in this prototype.'),
+    ('Browse & enrol', 'Pick a course to view its syllabus and enrol into lessons.'),
     ('Learn', 'Watch, read and download modular lessons.'),
     ('Quiz & certificate', 'Score 4 of 5 on the quiz to get certified.'),
   ];

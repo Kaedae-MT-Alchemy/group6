@@ -9,6 +9,7 @@ import '../../state/cart_provider.dart';
 import '../../state/learning_providers.dart';
 import '../../state/providers.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/contact_links.dart';
 import '../../widgets/app_logo.dart';
 import '../../widgets/common.dart';
 
@@ -412,8 +413,18 @@ class _CertificateScreenState extends ConsumerState<CertificateScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(Brand.hasContactEmail ? Brand.email : 'Contact via Gmail',
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+              InkWell(
+                onTap: () => ContactLinks.contact(
+                  context,
+                  subject: 'Certificate Verification (${cert?.code ?? 'Preview'})',
+                ),
+                child: Text(
+                    Brand.hasContactEmail ? Brand.email : 'Contact via Gmail',
+                    style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.deepBlue,
+                        decoration: TextDecoration.underline)),
+              ),
               Text(
                   issued
                       ? 'Verified server record'

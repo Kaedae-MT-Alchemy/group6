@@ -1,10 +1,11 @@
 # Alchemy360 — Development Progress
 
-## Phase Three Status
+## Completed Work Summary
 
-- **Stage 1 (Pre-deployment audit)**: Completed and resolved 8 SQL/Edge-Function/repository contract issues locally.
-- **Stage 2 (Staging environment)**: Added `config/test.env.example.json`, `config/staging.env.example.json`, and opt-in live suite `test/staging_live_test.dart`; awaiting user's staging `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
-- **Stage 3 (Database deployment)**: Migrations `0001_init.sql` and `0002_hardening_and_features.sql` audited and ready; **waiting for user approval** and Supabase project target.
-- **Stages 4–9 (Live Auth, Portal Isolation, E2E, Realtime/Storage/Edge Functions, Payment/Email Sandbox, Security)**: Integration test harness prepared (`test/staging_live_test.dart`); blocked until staging Supabase credentials & migration approval are provided.
-- **Stage 10 (Final builds)**: Verified `flutter analyze`, `flutter test`, `flutter build web --base-href "/MtAlchemy360/"`, and Android release build.
-- **Stage 11 (Documentation)**: Updated all audit, schema, security, environment, testing, approval, and readiness documents.
+- **Phase Three Pre-deployment & Staging Harness**: Audited SQL migrations/RPCs/Edge Functions (`0001_init.sql`, `0002_hardening_and_features.sql`), prepared `config/*.example.json` templates, and created opt-in live suite `test/staging_live_test.dart`.
+- **WhatsApp Contact Integration (`lib/utils/contact_links.dart`, `lib/widgets/app_shell.dart`, `lib/screens/public/contact_screen.dart`)**: Normalized phone numbers (e.g. `Brand.phone`) to `https://wa.me/<digits>` with optional prefilled message, clipboard fallback, and separate Call (`tel:`) controls.
+- **Gmail Email Integration (`lib/utils/gmail_links.dart`, `lib/widgets/app_shell.dart`, `lib/screens/public/contact_screen.dart`, `lib/screens/lms/certificate_screen.dart`)**: Switched compose URLs to `https://mail.google.com/mail/?view=cm&to=EMAIL` with encoded subject/body, mobile `mailto:` fallback, and clipboard fallback without inventing email addresses.
+- **Cross-Platform Course Video Player (`lib/widgets/course_video_player.dart`, `lib/screens/lms/course_player_screen.dart`, `lib/repositories/learning_repository.dart`, `lib/data/models.dart`, `supabase/migrations/0002_hardening_and_features.sql`)**: Added `video_player` (`2.14.1`), `CourseLesson` & `CourseLessonRepository` (including private `course-materials` signed URL resolution and `course_materials_enrolled_read` Storage RLS policy), play/pause/seek/speed/mute/fullscreen controls, error/retry UI, resume-position seeding, and 85% completion tracking.
+- **Server-Side AI Chatbot (`supabase/functions/ai-assistant/index.ts`, `lib/repositories/ai_assistant_repository.dart`, `lib/state/assistant_provider.dart`, `lib/widgets/ai_assistant_sheet.dart`)**: Implemented authenticated, rate-limited Edge Function supporting `AI_PROVIDER` (`openai`, `gemini`, `anthropic`), `AI_MODEL`, and server-side `AI_API_KEY` secret, paired with responsive chat dialog/bottom-sheet UI mounted on `AppShell` and `PortalShell`.
+- **Full Functional Screen Audit**: Fixed `DigitalLibraryScreen` (`Map<String, dynamic>` handling and real `LibraryNotifier.download` signed-URL launch), fixed `'Trainer Space'` footer route in `AppShell` (`'/trainer'`), fixed Contact Screen dropdown layout, and removed lingering prototype copy in `course_detail_screen.dart` and `learning_hub_screen.dart`.
+- **Verification & Builds**: `flutter analyze` (0 issues), `flutter test` (46/46 passing), `flutter build web --base-href "/MtAlchemy360/"` (`build\web`), `flutter build apk --release` (`58.7MB`).

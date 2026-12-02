@@ -14,8 +14,8 @@ The Flutter app reads `SUPABASE_URL` and `SUPABASE_ANON_KEY` at compile/run time
 2. Copy:
    - **Project URL** → `SUPABASE_URL` (e.g. `https://xyzcompany.supabase.co`)
    - **Publishable / anon key** → `SUPABASE_ANON_KEY` (safe for client use when RLS is enabled; **never** use the `service_role` key in Flutter).
-3. Optional:
-   - `CONTACT_EMAIL`: recipient email for contact/enquiry flows.
+3. Optional compile-time defines:
+   - `CONTACT_EMAIL`: recipient email for contact/enquiry and Gmail compose flows.
    - `CERTIFICATE_BASE_URL`: public verification URL prefix.
    - `PAYMENT_PROVIDER`: `sandbox` (dev/staging) or `billplz` (Malaysia production).
    - `PAYMENT_SANDBOX`: `true` in dev/staging, `false` in production.
@@ -45,8 +45,13 @@ In `APP_ENV=production`, demo-mode fallback is disabled: missing or invalid Supa
 
 ## Supabase Edge Function Secrets (Server-Side Only)
 
-Set these via Supabase CLI (`supabase secrets set ...`), **never** in Flutter:
+Set these via Supabase CLI (`supabase secrets set ...`), **never** in Flutter or GitHub Pages:
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `PAYMENT_WEBHOOK_SECRET`
 - `RESEND_API_KEY` (for `send-email` Edge Function)
 - `EMAIL_FROM`
+- `EMAIL_WORKER_SECRET`
+- `AI_API_KEY` (provider API key for `ai-assistant` Edge Function)
+- `AI_PROVIDER` (`openai` default | `gemini` | `anthropic`)
+- `AI_MODEL` (optional override, e.g. `gpt-4o-mini`, `gemini-2.0-flash`, `claude-3-5-haiku-latest`)
+- `AI_BASE_URL` (optional OpenAI-compatible base URL)

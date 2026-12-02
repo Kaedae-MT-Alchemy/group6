@@ -197,7 +197,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                               SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'Prototype build: enrolment is instant and free â€” the list price is shown for reference only.',
+                                  'Preview mode: connect the live backend or check with MT Alchemy for cohort pricing and access.',
                                   style: TextStyle(
                                       fontSize: 12.5, height: 1.5),
                                 ),

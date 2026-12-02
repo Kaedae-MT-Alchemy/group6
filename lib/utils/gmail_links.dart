@@ -1,41 +1,55 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_config.dart';
 
-/// Gmail-first contact actions.
-///
-/// Requirements:
-/// - A control labelled **Gmail** opens Gmail in the browser.
-/// - Contact compose uses [AppConfig.contactEmail] only when configured;
-///   otherwise open Gmail's inbox or show a configuration message.
-/// - Never route a Gmail control to another mail client.
-/// - Never invent or hard-code a contact address.
+/// Gmail-first email contact helpers with `mailto:` and clipboard fallbacks.
 class GmailLinks {
   GmailLinks._();
 
-  static const gmailWebBase = 'https://mail.google.com/mail/u/0/';
+  static const gmailWebHost = 'mail.google.com';
 
-  /// Inbox URL for Gmail-labelled controls when no contact email is set.
-  static final Uri inboxUri = Uri.parse('$gmailWebBase#inbox');
+  /// Inbox URL for Gmail-labelled controls when no contact email is configured.
+  static final Uri inboxUri = Uri.parse('https://mail.google.com/mail/u/0/#inbox');
 
-  /// Gmail compose with [to] prefilled. [to] must be a valid email.
+  /// Gmail compose URL (`https://mail.google.com/mail/?view=cm&to=EMAIL`).
   static Uri composeUri({
     String? to,
     String subject = '',
     String body = '',
   }) {
     final params = <String, String>{
-      if (to != null && to.isNotEmpty && _isEmail(to)) 'to': to,
-      if (subject.isNotEmpty) 'subject': subject,
+      'view': 'cm',
+      if (to != null && to.trim().isNotEmpty && isValidEmail(to))
+        'to': to.trim(),
+      if (subject.isNotEmpty) 'su': subject,
       if (body.isNotEmpty) 'body': body,
     };
-    return Uri.parse('$gmailWebBase#compose').replace(queryParameters: params);
+    return Uri.https(gmailWebHost, '/mail/', params);
   }
 
-  /// Contact compose when a contact email is configured; otherwise null
-  /// so the caller can fall back to the inbox or a configuration message.
+  /// Standard `mailto:` fallback URI with encoded subject and body.
+  static Uri? mailtoUri({
+    required String to,
+    String subject = '',
+    String body = '',
+  }) {
+    final trimmed = to.trim();
+    if (!isValidEmail(trimmed)) return null;
+    final pairs = <String>[
+      if (subject.isNotEmpty) 'subject=${Uri.encodeComponent(subject)}',
+      if (body.isNotEmpty) 'body=${Uri.encodeComponent(body)}',
+    ];
+    return Uri(
+      scheme: 'mailto',
+      path: trimmed,
+      query: pairs.isEmpty ? null : pairs.join('&'),
+    );
+  }
+
+  /// Contact compose when a contact email is configured; otherwise null.
   static Uri? contactComposeUri({String subject = '', String body = ''}) {
     if (!AppConfig.hasContactEmail) return null;
     return composeUri(
@@ -45,66 +59,82 @@ class GmailLinks {
     );
   }
 
-  static bool _isEmail(String value) {
+  static bool isValidEmail(String value) {
     final v = value.trim();
     if (v.isEmpty || v.contains(' ')) return false;
     return RegExp(r'^[\w.+-]+@[\w-]+\.[\w.-]{2,}$').hasMatch(v);
   }
 
-  /// Opens [uri] in the browser (Gmail). Falls back to clipboard copy
-  /// of [fallbackValue] and shows [context] feedback on failure.
+  /// Launches [uri]; on mobile, optionally falls back to [mailtoFallback].
   static Future<bool> open(
     BuildContext context,
     Uri uri, {
+    Uri? mailtoFallback,
     String fallbackValue = '',
     String label = 'Gmail',
   }) async {
     try {
       final ok = await launchUrl(
         uri,
-        mode: LaunchMode.externalApplication,
+        mode: kIsWeb
+            ? LaunchMode.platformDefault
+            : LaunchMode.externalApplication,
       );
       if (ok) return true;
-      throw Exception('launch returned false');
     } on Exception {
-      if (fallbackValue.isNotEmpty) {
-        await Clipboard.setData(ClipboardData(text: fallbackValue));
-      }
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              fallbackValue.isNotEmpty
-                  ? 'Could not open $label â€” link copied to clipboard: $fallbackValue'
-                  : 'Could not open $label in your browser.',
-            ),
-          ),
-        );
-      }
-      return false;
+      // Fall through to mobile mailto or clipboard fallback.
     }
+
+    if (!kIsWeb && mailtoFallback != null) {
+      try {
+        final okMail = await launchUrl(mailtoFallback);
+        if (okMail) return true;
+      } on Exception {
+        // Fall through to clipboard.
+      }
+    }
+
+    if (fallbackValue.isNotEmpty) {
+      await Clipboard.setData(ClipboardData(text: fallbackValue));
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            fallbackValue.isNotEmpty
+                ? 'Could not open $label — copied to clipboard: $fallbackValue'
+                : 'Could not open $label.',
+          ),
+        ),
+      );
+    }
+    return false;
   }
 
-  /// Gmail control entry point used by UI buttons labelled "Gmail".
+  /// Opens Gmail compose with [to] prefilled (or Gmail inbox if [to] is empty).
   static Future<bool> openGmail(
     BuildContext context, {
     String? to,
     String subject = '',
     String body = '',
   }) {
-    final uri = to == null || to.isEmpty
+    final trimmed = to?.trim() ?? '';
+    final uri = trimmed.isEmpty
         ? inboxUri
-        : composeUri(to: to, subject: subject, body: body);
+        : composeUri(to: trimmed, subject: subject, body: body);
+    final mailto = trimmed.isEmpty
+        ? null
+        : mailtoUri(to: trimmed, subject: subject, body: body);
     return open(
       context,
       uri,
-      fallbackValue: to ?? gmailWebBase,
+      mailtoFallback: mailto,
+      fallbackValue: trimmed.isEmpty ? uri.toString() : trimmed,
       label: 'Gmail',
     );
   }
 
-  /// Contact action: prefilled compose when configured, else inbox +
-  /// clear configuration message.
+  /// Opens prefilled Gmail compose when `CONTACT_EMAIL` is set; otherwise inbox.
   static Future<bool> openContact(
     BuildContext context, {
     String subject = '',
@@ -115,21 +145,26 @@ class GmailLinks {
       return open(
         context,
         compose,
-        fallbackValue: AppConfig.contactEmail,
+        mailtoFallback: mailtoUri(
+          to: AppConfig.contactEmail.trim(),
+          subject: subject,
+          body: body,
+        ),
+        fallbackValue: AppConfig.contactEmail.trim(),
         label: 'Gmail',
       );
     }
     final opened = await open(
       context,
       inboxUri,
-      fallbackValue: gmailWebBase,
+      fallbackValue: inboxUri.toString(),
       label: 'Gmail',
     );
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'No contact email is configured. Opening Gmail â€” set CONTACT_EMAIL at build time to prefill the recipient.',
+            'No contact email is configured. Opening Gmail — set CONTACT_EMAIL to prefill the recipient.',
           ),
         ),
       );
@@ -137,23 +172,21 @@ class GmailLinks {
     return opened;
   }
 
-  /// Phone / other deep links still use the platform handler.
-  static Future<void> phone(BuildContext context, String number) async {
+  /// Dialer helper (preserved alongside WhatsApp).
+  static Future<bool> dial(BuildContext context, String number) async {
     final dialable = number.replaceAll(RegExp(r'[^\d+]'), '');
     final uri = Uri(scheme: 'tel', path: dialable);
     try {
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri);
-        return;
-      }
+      if (await launchUrl(uri)) return true;
     } on Exception {
       // fall through to clipboard
     }
     await Clipboard.setData(ClipboardData(text: number));
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No dialer found â€” number copied: $number')),
+        SnackBar(content: Text('No dialer found — number copied: $number')),
       );
     }
+    return false;
   }
 }

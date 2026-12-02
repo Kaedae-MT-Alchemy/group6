@@ -810,6 +810,29 @@ begin
       using (bucket_id = 'course-materials' and public.is_admin())
       with check (bucket_id = 'course-materials' and public.is_admin());
 
+    drop policy if exists course_materials_enrolled_read on storage.objects;
+    create policy course_materials_enrolled_read on storage.objects for select
+      using (
+        bucket_id = 'course-materials'
+        and (
+          public.is_admin()
+          or exists (
+            select 1
+            from public.course_lessons cl
+            join public.enrollments e on e.course_id = cl.course_id
+            where (cl.video_url = name or cl.resource_path = name)
+              and e.user_id = auth.uid()
+          )
+          or exists (
+            select 1
+            from public.course_lessons cl
+            join public.course_trainers ct on ct.course_id = cl.course_id
+            where (cl.video_url = name or cl.resource_path = name)
+              and ct.trainer_id = auth.uid()
+          )
+        )
+      );
+
     drop policy if exists digital_products_admin on storage.objects;
     create policy digital_products_admin on storage.objects for all
       using (bucket_id = 'digital-products' and public.is_admin())

@@ -5,11 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/backend.dart';
 import '../../data/brand_data.dart';
 import '../../data/models.dart';
+import '../../repositories/learning_repository.dart';
 import '../../state/cart_provider.dart';
 import '../../state/learning_providers.dart';
 import '../../state/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/course_video_player.dart';
 
 class CoursePlayerScreen extends ConsumerStatefulWidget {
   const CoursePlayerScreen({super.key});
@@ -19,46 +21,136 @@ class CoursePlayerScreen extends ConsumerStatefulWidget {
 }
 
 class _CoursePlayerScreenState extends ConsumerState<CoursePlayerScreen> {
+  final _lessonRepo = CourseLessonRepository();
+  String? _loadedCourseId;
+  List<CourseLesson> _lessons = const [];
+  bool _loadingLessons = true;
+  String? _lessonsError;
+
   int _module = 0;
   int _contentTab = 0;
   bool _saving = false;
 
-  static const _lessons = [
-    ('l1', 'What Emotional Intelligence Really Is', 'video', 14),
-    ('l2', 'Self-Awareness & Trigger Mapping', 'video', 18),
-    ('l3', 'Regulation Under Pressure', 'video', 16),
-    ('l4', 'Empathy & Social Skills', 'pdf', 12),
-    ('quiz', 'EQ at Work: Practice Lab', 'quiz', 20),
-  ];
+  String? _resolvedVideoUrl;
+  String? _videoError;
+  bool _videoWatchedEnough = false;
+  Duration _resumeDuration = Duration.zero;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final activeId = ref.read(activeCourseIdProvider);
+    if (_loadedCourseId != activeId) {
+      _loadedCourseId = activeId;
+      Future.microtask(() => _loadCourse(activeId));
+    }
+  }
+
+  Future<void> _loadCourse(String courseId) async {
+    setState(() {
+      _loadingLessons = true;
+      _lessonsError = null;
+      _module = 0;
+    });
+
+    final lessonsRes = await _lessonRepo.lessonsForCourse(courseId);
+    final resumeRatio =
+        (await ref.read(progressRepositoryProvider).resumePosition(courseId))
+            .dataOrNull ??
+            0.0;
+
+    if (!mounted) return;
+    lessonsRes.when(
+      success: (list) {
+        final initialIdx = list.isEmpty
+            ? 0
+            : ((resumeRatio * list.length).floor()).clamp(0, list.length - 1);
+        setState(() {
+          _lessons = list;
+          _module = initialIdx;
+          _loadingLessons = false;
+        });
+        _resolveCurrentLessonVideo();
+      },
+      failure: (f) {
+        setState(() {
+          _loadingLessons = false;
+          _lessonsError = f.message;
+        });
+      },
+    );
+  }
+
+  Future<void> _resolveCurrentLessonVideo() async {
+    if (_lessons.isEmpty || _module >= _lessons.length) return;
+    final lesson = _lessons[_module];
+    _videoWatchedEnough = !lesson.isVideo;
+    if (!lesson.isVideo) {
+      setState(() {
+        _resolvedVideoUrl = null;
+        _videoError = null;
+      });
+      return;
+    }
+
+    final res = await _lessonRepo.resolveVideoUrl(lesson);
+    if (!mounted) return;
+    res.when(
+      success: (url) => setState(() {
+        _resolvedVideoUrl = url;
+        _videoError = null;
+      }),
+      failure: (f) => setState(() {
+        _resolvedVideoUrl = null;
+        _videoError = f.message;
+      }),
+    );
+  }
 
   Future<void> _selectModule(String courseId, int index) async {
-    setState(() => _module = index);
-    if (Backend.isConfigured) {
+    setState(() {
+      _module = index;
+      _resumeDuration = Duration.zero;
+    });
+    if (Backend.isConfigured && _lessons.isNotEmpty) {
       await ref.read(progressRepositoryProvider).saveResumePosition(
             courseId,
             ((index + 1) / _lessons.length).clamp(0.0, 1.0),
           );
     }
+    await _resolveCurrentLessonVideo();
   }
 
-  Future<void> _markComplete(Course course) async {
-    if (_saving) return;
+  Future<void> _markComplete(Course course, {bool fromPlayback = false}) async {
+    if (_saving || _lessons.isEmpty) return;
+    final lesson = _lessons[_module];
+    if (lesson.isVideo && !_videoWatchedEnough && !fromPlayback) {
+      // Allow explicit completion if video unavailable/offline, or warn if still watching.
+      if (_videoError == null && _resolvedVideoUrl != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text(
+                  'Watch at least 85% of the video lesson before marking it complete.')),
+        );
+        return;
+      }
+    }
+
     setState(() => _saving = true);
-    final lessonId = _lessons[_module].$1;
     final res = await ref
         .read(enrolmentProvider.notifier)
-        .completeLesson(course.id, lessonId);
+        .completeLesson(course.id, lesson.id);
     if (!mounted) return;
     setState(() => _saving = false);
 
     res.when(
       success: (_) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Lesson progress saved')),
+          SnackBar(content: Text('Completed: ${lesson.title}')),
         );
-        if (_module < _lessons.length - 1) {
+        if (!fromPlayback && _module < _lessons.length - 1) {
           _selectModule(course.id, _module + 1);
-        } else {
+        } else if (!fromPlayback && _module == _lessons.length - 1) {
           Navigator.pushNamed(context, '/quiz', arguments: course);
         }
       },
@@ -90,25 +182,55 @@ class _CoursePlayerScreenState extends ConsumerState<CoursePlayerScreen> {
         _topBar(course: course, pct: pct, progress: progress),
         Padding(
           padding: const EdgeInsets.all(20),
-          child: ResponsiveBuilder(
-            builder: (context, type) {
-              final sidebar = _moduleList(course, completedSet);
-              final content = _contentArea(course, narrow);
+          child: _loadingLessons
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 80),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              : _lessonsError != null
+                  ? EmptyState(
+                      icon: Icons.error_outline_rounded,
+                      title: 'Could not load lessons',
+                      message: _lessonsError!,
+                      action: PrimaryButton(
+                        label: 'Retry',
+                        onPressed: () => _loadCourse(course.id),
+                      ),
+                    )
+                  : _lessons.isEmpty
+                      ? EmptyState(
+                          icon: Icons.video_library_outlined,
+                          title: 'No lessons published yet',
+                          message:
+                              'Lessons for ${course.title} have not been published.',
+                          action: GhostButton(
+                            label: 'Back to Learning Hub',
+                            onPressed: () =>
+                                Navigator.pushNamed(context, '/upskilling'),
+                          ),
+                        )
+                      : ResponsiveBuilder(
+                          builder: (context, type) {
+                            final sidebar = _moduleList(course, completedSet);
+                            final content = _contentArea(course, narrow);
 
-              if (type == ScreenType.mobile) {
-                return Column(
-                    children: [sidebar, const SizedBox(height: 18), content]);
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(width: 320, child: sidebar),
-                  const SizedBox(width: 22),
-                  Expanded(child: content),
-                ],
-              );
-            },
-          ),
+                            if (type == ScreenType.mobile) {
+                              return Column(children: [
+                                sidebar,
+                                const SizedBox(height: 18),
+                                content
+                              ]);
+                            }
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SizedBox(width: 320, child: sidebar),
+                                const SizedBox(width: 22),
+                                Expanded(child: content),
+                              ],
+                            );
+                          },
+                        ),
         ),
       ],
     );
@@ -116,6 +238,10 @@ class _CoursePlayerScreenState extends ConsumerState<CoursePlayerScreen> {
 
   Widget _topBar(
       {required Course course, required int pct, required double progress}) {
+    final currentTitle =
+        _lessons.isNotEmpty && _module < _lessons.length
+            ? _lessons[_module].title
+            : 'Preparing lesson';
     return Container(
       width: double.infinity,
       color: AppColors.deepBlue,
@@ -151,7 +277,7 @@ class _CoursePlayerScreenState extends ConsumerState<CoursePlayerScreen> {
                         fontSize: 20,
                         fontWeight: FontWeight.w800)),
                 const SizedBox(height: 4),
-                Text('Module ${_module + 1} · ${_lessons[_module].$2}',
+                Text('Module ${_module + 1} · $currentTitle',
                     style: TextStyle(
                         color: Colors.white.withValues(alpha: .75),
                         fontSize: 13.5)),
@@ -224,7 +350,7 @@ class _CoursePlayerScreenState extends ConsumerState<CoursePlayerScreen> {
           for (var i = 0; i < _lessons.length; i++)
             Builder(builder: (context) {
               final lesson = _lessons[i];
-              final done = completedSet.contains(lesson.$1);
+              final done = completedSet.contains(lesson.id);
               final current = i == _module;
               return InkWell(
                 borderRadius: BorderRadius.circular(12),
@@ -259,15 +385,14 @@ class _CoursePlayerScreenState extends ConsumerState<CoursePlayerScreen> {
                         child: Icon(
                           done
                               ? Icons.check_rounded
-                              : lesson.$3 == 'quiz'
+                              : lesson.isQuiz
                                   ? Icons.quiz_rounded
-                                  : lesson.$3 == 'pdf'
+                                  : lesson.lessonType == 'pdf'
                                       ? Icons.description_rounded
                                       : Icons.play_arrow_rounded,
                           size: 16,
-                          color: done || current
-                              ? Colors.white
-                              : AppColors.muted,
+                          color:
+                              done || current ? Colors.white : AppColors.muted,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -275,14 +400,14 @@ class _CoursePlayerScreenState extends ConsumerState<CoursePlayerScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(lesson.$2,
+                            Text(lesson.title,
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w700,
                                     fontSize: 13.5,
                                     color: AppColors.ink)),
                             const SizedBox(height: 3),
                             Text(
-                              '${lesson.$3.toUpperCase()} · ${lesson.$4} min',
+                              '${lesson.lessonType.toUpperCase()} · ${lesson.durationMinutes} min',
                               style: const TextStyle(
                                   fontSize: 11.5, color: AppColors.muted),
                             ),
@@ -320,84 +445,84 @@ class _CoursePlayerScreenState extends ConsumerState<CoursePlayerScreen> {
 
   Widget _contentArea(Course course, bool narrow) {
     final lesson = _lessons[_module];
-    final isQuiz = lesson.$3 == 'quiz';
 
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: double.infinity,
-            height: narrow ? 210 : 320,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              gradient: const LinearGradient(
-                colors: [Color(0xFF16375C), Color(0xFF3E2E6B)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+          if (lesson.isVideo)
+            CourseVideoPlayer(
+              videoUrl: _resolvedVideoUrl,
+              fallbackImageUrl: course.image,
+              errorMessage: _videoError,
+              initialPosition: _resumeDuration,
+              onRefreshSource: _resolveCurrentLessonVideo,
+              onProgressRatio: (ratio) {
+                if (Backend.isConfigured) {
+                  ref.read(progressRepositoryProvider).saveResumePosition(
+                        course.id,
+                        ((_module + ratio) / _lessons.length).clamp(0.0, 1.0),
+                      );
+                }
+              },
+              onCompleted: () {
+                _videoWatchedEnough = true;
+                _markComplete(course, fromPlayback: true);
+              },
+            )
+          else
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(28),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF16375C), Color(0xFF3E2E6B)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    lesson.isQuiz
+                        ? Icons.quiz_rounded
+                        : Icons.description_rounded,
+                    size: 40,
+                    color: AppColors.softYellow,
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    lesson.isQuiz
+                        ? 'Final Course Assessment'
+                        : 'Reading & Workbook Activity',
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    lesson.isQuiz
+                        ? 'Score at least 4 out of 5 to complete the course and unlock your certificate.'
+                        : 'Review the guide below and mark complete when finished.',
+                    style: TextStyle(
+                        color: Colors.white.withValues(alpha: .82),
+                        fontSize: 14),
+                  ),
+                  if (lesson.isQuiz) ...[
+                    const SizedBox(height: 16),
+                    PrimaryButton(
+                      label: 'Start assessment',
+                      icon: Icons.play_arrow_rounded,
+                      onPressed: () => Navigator.pushNamed(context, '/quiz',
+                          arguments: course),
+                    ),
+                  ],
+                ],
               ),
             ),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                NetworkImg(
-                  url: course.image,
-                  width: double.infinity,
-                  height: double.infinity,
-                  radius: BorderRadius.circular(16),
-                  fit: BoxFit.cover,
-                ).animate().fadeIn(duration: 600.ms),
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: .35),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 74,
-                        height: 74,
-                        decoration: BoxDecoration(
-                          color: AppColors.softYellow,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: .3),
-                              blurRadius: 24,
-                            ),
-                          ],
-                        ),
-                        child: const Icon(Icons.play_arrow_rounded,
-                            size: 42, color: AppColors.deepBlue),
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        isQuiz ? 'Assessment · 5 questions' : 'Lesson module',
-                        style: const TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.w700),
-                      ),
-                    ],
-                  ),
-                ),
-                Positioned(
-                  left: 14,
-                  bottom: 14,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: .6),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text('${lesson.$4}:00 min',
-                        style:
-                            const TextStyle(color: Colors.white, fontSize: 12)),
-                  ),
-                ),
-              ],
-            ),
-          ),
           const SizedBox(height: 20),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -405,16 +530,16 @@ class _CoursePlayerScreenState extends ConsumerState<CoursePlayerScreen> {
               children: [
                 for (var i = 0;
                     i <
-                        const ['Lesson', 'Transcript', 'PDF notes', 'Practice']
+                        const ['Overview', 'Transcript', 'Notes', 'Practice']
                             .length;
                     i++)
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
                       label: Text(const [
-                        'Lesson',
+                        'Overview',
                         'Transcript',
-                        'PDF notes',
+                        'Notes',
                         'Practice'
                       ][i]),
                       selected: _contentTab == i,
@@ -430,18 +555,20 @@ class _CoursePlayerScreenState extends ConsumerState<CoursePlayerScreen> {
             ),
           ),
           const SizedBox(height: 18),
-          Text(lesson.$2,
+          Text(lesson.title,
               style:
                   const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
           Text(
             _contentTab == 0
-                ? 'In this module you practise recognising emotional signals, naming triggers accurately, and choosing deliberate leadership responses.'
+                ? (lesson.contentMarkdown.isNotEmpty
+                    ? lesson.contentMarkdown
+                    : 'In this module you practise recognising emotional signals and applying structured leadership frameworks.')
                 : _contentTab == 1
                     ? 'Accessible lesson transcript for review, study notes, and screen readers.'
                     : _contentTab == 2
-                        ? 'Structured workbook notes and reflection checklists stored in your Digital Library once unlocked.'
-                        : 'Apply the framework with a real team conversation this week and record your reflection before the final assessment.',
+                        ? 'Downloadable workbook materials and templates live in your Digital Library once unlocked.'
+                        : 'Apply this module with a real team conversation this week before attempting the final assessment.',
             style: const TextStyle(height: 1.7, fontSize: 15),
           ),
           const SizedBox(height: 24),

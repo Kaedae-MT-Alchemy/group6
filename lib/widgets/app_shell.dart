@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
+import '../config/app_config.dart';
+import '../core/backend.dart';
 import '../data/brand_data.dart';
 import '../main.dart' show BackendStatusBanner;
 import '../repositories/auth_repository.dart';
@@ -11,6 +13,7 @@ import '../state/providers.dart';
 import '../theme/app_theme.dart';
 import '../utils/contact_links.dart';
 import 'app_logo.dart';
+import 'ai_assistant_sheet.dart';
 import 'common.dart';
 
 /// Public site chrome: adaptive top navigation (AppBar + Drawer) and footer.
@@ -72,6 +75,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           onGo: _go,
         ),
       ),
+      floatingActionButton: AiAssistantFab(currentRoute: widget.route),
       body: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -506,32 +510,57 @@ class AppFooter extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 18),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: Colors.white.withValues(alpha: .35)),
-                  ),
-                  child: const Text(
-                    'PROTOTYPE - SAMPLE DATA - NO REAL TRANSACTIONS',
-                    style: TextStyle(
-                      color: AppColors.softYellow,
-                      fontSize: 10,
-                      letterSpacing: 1.1,
-                      fontWeight: FontWeight.w800,
+                if (!Backend.isConfigured && !AppConfig.isProduction) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: Colors.white.withValues(alpha: .35)),
+                    ),
+                    child: const Text(
+                      'PREVIEW MODE - CONFIGURE SUPABASE FOR LIVE DATA',
+                      style: TextStyle(
+                        color: AppColors.softYellow,
+                        fontSize: 10,
+                        letterSpacing: 1.1,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 18),
+                  const SizedBox(height: 18),
+                ],
                 _ContactRow(
                     icon: Icons.mail_outline_rounded,
-                    text: Brand.email,
-                    onTap: () => ContactLinks.contact(context)),
+                    text: Brand.hasContactEmail
+                        ? Brand.email
+                        : 'Message via Gmail',
+                    onTap: () => ContactLinks.contact(context,
+                        subject: 'MT Alchemy Enquiry')),
                 const SizedBox(height: 8),
-                _ContactRow(
-                    icon: Icons.phone_outlined,
-                    text: Brand.phone,
-                    onTap: () => ContactLinks.phone(context, Brand.phone)),
+                Row(
+                  children: [
+                    Flexible(
+                      child: _ContactRow(
+                        icon: Icons.chat_bubble_outline_rounded,
+                        text: '${Brand.phone} (WhatsApp)',
+                        onTap: () => ContactLinks.openWhatsApp(
+                          context,
+                          Brand.phone,
+                          message:
+                              'Hello MT Alchemy, I would like to enquire about your programmes.',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: 'Call ${Brand.phone}',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => ContactLinks.call(context, Brand.phone),
+                      icon: const Icon(Icons.phone_outlined,
+                          size: 16, color: AppColors.softYellow),
+                    ),
+                  ],
+                ),
               ],
             );
 
@@ -562,7 +591,7 @@ class AppFooter extends StatelessWidget {
                     onTap: () => Navigator.pushNamed(context, '/employer')),
                 _FooterLink(
                     label: 'Trainer Space',
-                    onTap: () => Navigator.pushNamed(context, '/employer')),
+                    onTap: () => Navigator.pushNamed(context, '/trainer')),
                 _FooterLink(
                     label: 'Admin Portal',
                     onTap: () => Navigator.pushNamed(context, '/admin')),

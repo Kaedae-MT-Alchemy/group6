@@ -18,7 +18,6 @@ class ContactScreen extends ConsumerStatefulWidget {
 }
 
 class _ContactScreenState extends ConsumerState<ContactScreen> {
-  /// Form 1 — Corporate / general enquiry (Journey E)
   final _enquiryForm = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _email = TextEditingController();
@@ -60,8 +59,7 @@ class _ContactScreenState extends ConsumerState<ContactScreen> {
   Future<void> _submit() async {
     final ok = _enquiryForm.currentState!.validate();
     if (!ok) return;
-    final consent = _consent;
-    if (!consent) {
+    if (!_consent) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
             content: Text('Please consent to the privacy notice first.')),
@@ -93,7 +91,7 @@ class _ContactScreenState extends ConsumerState<ContactScreen> {
               ],
             ),
             content: Text(
-              'Thank you, ${_name.text.trim()}. Your $_type enquiry has been stored. We aim to reply within 1 working day once email delivery is configured on the server.',
+              'Thank you, ${_name.text.trim()}. Your $_type enquiry has been stored. We aim to reply within 1 working day.',
               style: const TextStyle(height: 1.6),
             ),
             actions: [
@@ -279,6 +277,7 @@ class _ContactScreenState extends ConsumerState<ContactScreen> {
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
                       initialValue: _type,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                           labelText: 'Enquiry type *',
                           prefixIcon: Icon(Icons.category_outlined)),
@@ -339,9 +338,10 @@ class _ContactScreenState extends ConsumerState<ContactScreen> {
                     ),
                     if (!Backend.isConfigured) ...[
                       const SizedBox(height: 12),
-                      const Text(
-                        'Backend not configured — enquiries cannot be stored until Supabase is set up. See README → Setup.',
-                        style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      Text(
+                        Backend.diagnosticMessage,
+                        style: const TextStyle(
+                            fontSize: 12, color: AppColors.muted),
                       ),
                     ],
                   ],
@@ -376,25 +376,36 @@ class _ContactScreenState extends ConsumerState<ContactScreen> {
                       fontWeight: FontWeight.w800)),
               const SizedBox(height: 18),
               _ContactLine(
-                  icon: Icons.phone_outlined,
+                  icon: Icons.chat_rounded,
                   label: 'WhatsApp',
                   value: Brand.phone,
-                  onTap: () =>
-                      ContactLinks.phone(context, Brand.phone),
-                  actionHint: 'Tap to call'),
+                  onTap: () => ContactLinks.openWhatsApp(
+                        context,
+                        Brand.phone,
+                        message:
+                            'Hello MT Alchemy, I would like to enquire about your programmes.',
+                      ),
+                  actionHint: 'Tap to chat on WhatsApp',
+                  trailingAction: IconButton(
+                    tooltip: 'Call ${Brand.phone}',
+                    onPressed: () => ContactLinks.call(context, Brand.phone),
+                    icon: const Icon(Icons.phone_outlined,
+                        size: 18, color: Colors.white70),
+                  )),
               _ContactLine(
                   icon: Icons.mail_outline_rounded,
                   label: 'Gmail',
                   value: Brand.hasContactEmail
                       ? Brand.email
-                      : 'Not configured — opens Gmail',
-                  onTap: () => ContactLinks.contact(context),
-                  actionHint: 'Open Gmail'),
-              _ContactLine(
+                      : 'Compose via Gmail',
+                  onTap: () => ContactLinks.contact(context,
+                      subject: 'MT Alchemy Enquiry'),
+                  actionHint: 'Open Gmail compose'),
+              const _ContactLine(
                   icon: Icons.place_outlined,
                   label: 'Base',
                   value: Brand.address),
-              _ContactLine(
+              const _ContactLine(
                   icon: Icons.schedule_rounded,
                   label: 'Hours',
                   value: 'Mon–Fri, 9:00–18:00 (MYT)',
@@ -432,8 +443,7 @@ class _ContactScreenState extends ConsumerState<ContactScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(s,
-                            style: const TextStyle(
-                                fontSize: 14, height: 1.5)),
+                            style: const TextStyle(fontSize: 14, height: 1.5)),
                       ),
                     ],
                   ),
@@ -472,8 +482,7 @@ class _ContactScreenState extends ConsumerState<ContactScreen> {
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                          content:
-                              Text('Address copied to clipboard')),
+                          content: Text('Address copied to clipboard')),
                     );
                   }
                 },
@@ -490,12 +499,10 @@ class _ContactLine extends StatelessWidget {
   final IconData icon;
   final String label;
   final String value;
-
-  /// Custom tap action (e.g. call / email). Defaults to copying [value].
-  /// Pass [tapDisabled] to render a plain non-tappable row.
   final VoidCallback? onTap;
   final String actionHint;
   final bool tapDisabled;
+  final Widget? trailingAction;
 
   const _ContactLine({
     required this.icon,
@@ -504,6 +511,7 @@ class _ContactLine extends StatelessWidget {
     this.onTap,
     this.actionHint = 'Tap to copy',
     this.tapDisabled = false,
+    this.trailingAction,
   });
 
   @override
@@ -539,18 +547,20 @@ class _ContactLine extends StatelessWidget {
                       fontWeight: FontWeight.w600)),
               if (!tapDisabled)
                 Text(actionHint,
-                    style: const TextStyle(
-                        color: Colors.white60, fontSize: 11)),
+                    style:
+                        const TextStyle(color: Colors.white60, fontSize: 11)),
             ],
           ),
         ),
-        if (!tapDisabled)
+        if (!tapDisabled) ...[
+          ?trailingAction,
           Icon(
               onTap == null
                   ? Icons.copy_rounded
                   : Icons.open_in_new_rounded,
               size: 15,
               color: Colors.white54),
+        ],
       ],
     );
 
@@ -646,9 +656,7 @@ class _QuickSignupState extends ConsumerState<_QuickSignup> {
                     final email = _email.text.trim();
                     if (!Backend.isConfigured) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                            content: Text(
-                                'Newsletter signup needs backend configuration. See README → Setup.')),
+                        SnackBar(content: Text(Backend.diagnosticMessage)),
                       );
                       return;
                     }

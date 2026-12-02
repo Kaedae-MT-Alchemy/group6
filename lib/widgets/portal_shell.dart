@@ -8,6 +8,7 @@ import '../state/auth_controller.dart';
 import '../state/providers.dart';
 import '../theme/app_theme.dart';
 import 'app_logo.dart';
+import 'ai_assistant_sheet.dart';
 
 class PortalNavItem {
   final String label;
@@ -116,6 +117,7 @@ class _PortalShellState extends ConsumerState<PortalShell> {
     return Scaffold(
       key: _key,
       backgroundColor: AppColors.bg,
+      floatingActionButton: AiAssistantFab(currentRoute: widget.activeRoute),
       drawer: wide ? null : Drawer(child: SafeArea(child: _navList(context, drawer: true))),
       body: Row(
         children: [

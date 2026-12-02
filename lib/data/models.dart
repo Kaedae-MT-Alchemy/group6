@@ -435,3 +435,51 @@ class QuizAttempt {
     );
   }
 }
+
+/// Individual lesson item inside a course.
+class CourseLesson {
+  final String id;
+  final String courseId;
+  final int moduleIndex;
+  final String title;
+  final String lessonType; // 'video', 'pdf', 'reading', 'quiz'
+  final int durationMinutes;
+  final String contentMarkdown;
+  final String? videoUrl;
+  final String? resourcePath;
+  final int sortOrder;
+
+  const CourseLesson({
+    required this.id,
+    required this.courseId,
+    required this.moduleIndex,
+    required this.title,
+    required this.lessonType,
+    required this.durationMinutes,
+    this.contentMarkdown = '',
+    this.videoUrl,
+    this.resourcePath,
+    this.sortOrder = 0,
+  });
+
+  bool get isVideo => lessonType == 'video';
+  bool get isQuiz => lessonType == 'quiz';
+  bool get hasStorageVideo =>
+      videoUrl != null &&
+      videoUrl!.isNotEmpty &&
+      !videoUrl!.startsWith('http://') &&
+      !videoUrl!.startsWith('https://');
+
+  factory CourseLesson.fromJson(Map<String, dynamic> json) => CourseLesson(
+        id: '${json['id']}',
+        courseId: '${json['course_id'] ?? ''}',
+        moduleIndex: (json['module_index'] as num?)?.toInt() ?? 1,
+        title: '${json['title'] ?? ''}',
+        lessonType: '${json['lesson_type'] ?? 'video'}',
+        durationMinutes: (json['duration_minutes'] as num?)?.toInt() ?? 15,
+        contentMarkdown: '${json['content_markdown'] ?? ''}',
+        videoUrl: json['video_url']?.toString(),
+        resourcePath: json['resource_path']?.toString(),
+        sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
+      );
+}

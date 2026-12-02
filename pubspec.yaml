@@ -19,6 +19,7 @@ dependencies:
   supabase_flutter: ^2.8.0
   shared_preferences: ^2.3.3
   intl: any
+  video_player: ^2.14.1
 
 dev_dependencies:
   flutter_test:
