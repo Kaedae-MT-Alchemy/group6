@@ -82,6 +82,8 @@ void main() {
       expect(Backend.isConfigured, isFalse);
       expect(Backend.hasConfigProblem, isTrue);
       expect(Backend.statusLabel, 'Configuration missing');
+      expect(Backend.diagnosticMessage.contains('--dart-define'), isFalse);
+      expect(Backend.diagnosticMessage.contains('SUPABASE_ANON_KEY'), isFalse);
 
       Backend.debugReset(status: BackendStatus.unavailable);
       expect(Backend.isConfigured, isTrue);

@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show debugPrint, kDebugMode, visibleForTesting;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/app_config.dart';
@@ -67,26 +68,22 @@ class Backend {
         BackendStatus.error => 'Backend error',
       };
 
-  /// Detailed diagnostic explanation safe for UI display (never leaks keys).
+  /// Safe user-facing status explanation (never leaks keys or CLI instructions).
   static String get diagnosticMessage => switch (_status) {
         BackendStatus.initializing => 'Connecting to Alchemy360 services…',
-        BackendStatus.configurationMissing =>
-          'Missing environment configuration (${_validation.missingKeys.join(', ')}). '
-              'Pass --dart-define-from-file=config/dev.json or --dart-define values.',
+        BackendStatus.configurationMissing ||
         BackendStatus.configurationInvalid =>
-          'Invalid environment configuration (${_validation.invalidKeys.join(', ')}). '
-              'Verify SUPABASE_URL uses https:// and SUPABASE_ANON_KEY is valid.',
+          'Live cloud services are currently unavailable. Public information remains accessible while backend setup completes.',
         BackendStatus.initializationError =>
-          _errorMessage ?? 'Supabase client failed to initialize.',
+          'Cloud services failed to initialize. Please retry in a moment.',
         BackendStatus.configured =>
-          'Supabase client configured (${AppConfig.environment.wireName}).',
+          'Alchemy360 services configured (${AppConfig.environment.wireName}).',
         BackendStatus.connected =>
-          'Connected to Supabase (${AppConfig.environment.wireName}).',
+          'Connected to Alchemy360 services (${AppConfig.environment.wireName}).',
         BackendStatus.unavailable =>
-          _errorMessage ??
-              'Backend is configured, but the server could not be reached. Retry shortly.',
+          'Service temporarily unavailable. Check your internet connection and retry.',
         BackendStatus.error =>
-          _errorMessage ?? 'Unexpected backend error.',
+          'Service encountered an error. Please try again shortly.',
       };
 
   /// Safe to call multiple times. Initializes Supabase if configuration is valid,
@@ -105,6 +102,12 @@ class Backend {
           ? BackendStatus.configurationInvalid
           : BackendStatus.configurationMissing;
       _errorMessage = _validation.summary;
+      if (kDebugMode) {
+        debugPrint(
+          '[Backend] ${_validation.summary}. '
+          'Pass --dart-define-from-file=config/dev.json for local live backend.',
+        );
+      }
       return false;
     }
 

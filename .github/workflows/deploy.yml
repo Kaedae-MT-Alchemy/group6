@@ -3,6 +3,7 @@ name: Deploy Flutter Web to GitHub Pages
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,21 +22,36 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.47.8'
       - run: flutter pub get
+      - name: Check production backend defines (presence only)
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
+          APP_ENV: ${{ vars.APP_ENV || 'production' }}
+          PAYMENT_SANDBOX: ${{ vars.PAYMENT_SANDBOX || 'false' }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::warning::Production Supabase defines (SUPABASE_URL / SUPABASE_ANON_KEY) are not set in GitHub Settings -> Secrets and variables -> Actions. Building fail-closed without live backend."
+          else
+            echo "Production Supabase defines present (APP_ENV=$APP_ENV, PAYMENT_SANDBOX=$PAYMENT_SANDBOX)."
+          fi
       - name: Build Flutter Web
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
           CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL || 'hello@mtalchemy.my' }}
-          APP_ENV: ${{ vars.APP_ENV || 'dev' }}
+          APP_ENV: ${{ vars.APP_ENV || 'production' }}
+          CERTIFICATE_BASE_URL: ${{ vars.CERTIFICATE_BASE_URL || 'https://muraripothuru.github.io/MtAlchemy360/#/certificate' }}
           PAYMENT_PROVIDER: ${{ vars.PAYMENT_PROVIDER || 'billplz' }}
-          PAYMENT_SANDBOX: ${{ vars.PAYMENT_SANDBOX || 'true' }}
+          PAYMENT_SANDBOX: ${{ vars.PAYMENT_SANDBOX || 'false' }}
         run: >
           flutter build web --release --base-href "/MtAlchemy360/"
+          --dart-define=APP_ENV="$APP_ENV"
           --dart-define=SUPABASE_URL="$SUPABASE_URL"
           --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
           --dart-define=CONTACT_EMAIL="$CONTACT_EMAIL"
-          --dart-define=APP_ENV="$APP_ENV"
+          --dart-define=CERTIFICATE_BASE_URL="$CERTIFICATE_BASE_URL"
           --dart-define=PAYMENT_PROVIDER="$PAYMENT_PROVIDER"
           --dart-define=PAYMENT_SANDBOX="$PAYMENT_SANDBOX"
       - uses: actions/upload-pages-artifact@v3

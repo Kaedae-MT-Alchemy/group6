@@ -3,7 +3,6 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'config/app_config.dart';
 import 'core/backend.dart';
 import 'core/local_cache.dart';
 import 'routes.dart';
@@ -90,12 +89,9 @@ class BackendStatusBanner extends ConsumerWidget {
 
     final Color bgColor;
     final IconData icon;
-    if (status == BackendStatus.unavailable) {
+    if (status == BackendStatus.unavailable || isConfigIssue) {
       bgColor = AppColors.softYellow;
-      icon = Icons.wifi_off_rounded;
-    } else if (isConfigIssue && !AppConfig.isProduction) {
-      bgColor = AppColors.softYellow;
-      icon = Icons.settings_suggest_rounded;
+      icon = isConfigIssue ? Icons.cloud_off_rounded : Icons.wifi_off_rounded;
     } else if (status == BackendStatus.initializing) {
       bgColor = AppColors.purpleSoft;
       icon = Icons.sync_rounded;
@@ -105,15 +101,12 @@ class BackendStatusBanner extends ConsumerWidget {
     }
 
     final String message = switch (status) {
-      BackendStatus.initializing => 'Connecting to Alchemy360 backend…',
+      BackendStatus.initializing => 'Connecting to Alchemy360 services…',
       BackendStatus.configurationMissing ||
       BackendStatus.configurationInvalid =>
-        AppConfig.isProduction
-            ? 'Service configuration error (${Backend.validation.summary}). Contact support.'
-            : 'Preview mode (${Backend.statusLabel}: ${Backend.validation.summary}). '
-                'Pass --dart-define-from-file=config/dev.json for live backend.',
+        'Account sign-in, portals, and live cloud sync are currently unavailable. Public pages remain accessible.',
       BackendStatus.unavailable =>
-        'Backend is configured, but temporarily unreachable. Check your internet connection.',
+        'Live services are temporarily unreachable. Check your internet connection and retry.',
       BackendStatus.initializationError ||
       BackendStatus.error =>
         Backend.diagnosticMessage,
