@@ -1,12 +1,39 @@
-# Alchemy360 — Production Readiness Report (Blocker Status Update)
+# Alchemy360 - Production Readiness Report
 
-**Overall Status**: **Not ready** / **Awaiting approval** — local code blockers resolved (strict `PUBLIC`/`anon` RPC privilege revocation `0005_rpc_privilege_hardening.sql`, Malaysia Billplz checkout adapter `create-payment-checkout`, Billplz `x_signature` webhook verification, `npx supabase` CLI fallback in `scripts/deploy_staging.ps1`, 51/51 local tests, Web build verified); **Phase 6 is NOT complete yet** because external staging infrastructure credentials, provider test keys, and human deployment approval are still required to run live validation.
+**Overall Status**: **Backend Connected & Production Web Build Live; Database Migrations Pending (Production Supabase Project LIVE)**
 
-## Blocker Status Summary
+## Verified Status Matrix
 
-1. **Staging Supabase Project & `config/staging.json`**: **Blocked (External Input Needed)** — `.gitignore` & template ready; no staging `SUPABASE_URL`/`SUPABASE_ANON_KEY` supplied yet.
-2. **Supabase CLI**: **Resolved (`npx supabase` fallback)** — `npx 11.17.0` available locally; `deploy_staging.ps1` automatically resolves `supabase` or `npx --yes supabase`.
-3. **Sensitive RPC `PUBLIC`/`anon` Privileges**: **Resolved Locally (`0005_rpc_privilege_hardening.sql`)** — awaiting remote DB migration approval.
-4. **Malaysia Payment Gateway Checkout Adapter**: **Implemented Locally (`create-payment-checkout` + Billplz `x_signature`)** — awaiting Billplz sandbox credentials, deployment approval, and live webhook testing.
-5. **Email Delivery (Resend & Approved Test Recipients)**: **Blocked (External Secrets & Approval Needed)** — `send-email` implemented; awaiting staging `RESEND_API_KEY`, verified sender domain (`EMAIL_FROM`), and approved test-recipient test.
-6. **Live AI, Video Streaming, RLS & 4-Role E2E**: **Blocked (Pending Staging Deployment)** — automated suite ready in `test/staging_live_test.dart` (`RUN_LIVE_STAGING_TESTS=true`).
+1. **Website Deployment & Flutter Boot**: **Operational**
+   - Runs `46811203562`, `46812243763` deployed `main` (`b3c1103`) cleanly to `https://muraripothuru.github.io/MtAlchemy360/`; latest run `✓ Built build/web`, uploaded Pages artifact, deployment reported success (`HTTP 200` live, `main.dart.js` served).
+2. **Supabase Connectivity & Health Check**: **Partial - Project LIVE, Schema NOT Migrated**
+   - Production project `https://jcyyjdypdnejmqtlvqkt.supabase.co` is LIVE (GoTrue `/auth/v1/health` -> HTTP 200, version `v2.199.0`); anon key accepted (secret never printed).
+   - PostgREST probes for `public.profiles`, `public.courses`, `public/orders`, and `public/quiz_questions` returned `PGRST205 Could not find the table ...` - migrations `0001_init.sql`-`0005_rpc_privilege_hardening.sql` NOT yet applied.
+3. **Registration / Login / Logout / Session Persistence & Backend Modules**: **Not Operational / Not Validated**
+   - Live backend is configured at the build level (real URL + anon key + `APP_ENV=production`), but auth/DB flows have not been exercised end-to-end. Blocked pending production migrations, Supabase Auth URL/redirect config, and approved test account.
+
+## Production Migration Execution Plan (Prepared - NOT Executed)
+
+1. Pre-migration: capture Supabase PITR checkpoint / daily backup snapshot (`pg_dump`/PITR).
+2. Apply in exact order:
+   - `supabase/migrations/0001_init.sql`
+   - `supabase/migrations/0002_hardening_and_features.sql`
+   - `supabase/migrations/0003_staging_security_and_ai.sql`
+   - `supabase/migrations/0004_phase5_security_hardening.sql`
+   - `supabase/migrations/0005_rpc_privilege_hardening.sql`
+3. Never run `supabase/seeds/staging_seed.sql` against production.
+4. Post-apply verification: table existence, RLS enablement, RPC grant/revoke state.
+5. Execution requires explicit human approval. No production migration has been executed from this session.
+
+## Required Actions Before Production Auth Readiness
+
+- Confirm Supabase Dashboard -> Authentication -> URL Configuration: Site URL and redirect URLs for `https://muraripothuru.github.io/MtAlchemy360/` (+ local dev origin).
+- Apply approved production migration plan above.
+- Deploy Edge Functions and set server-side secrets.
+- Run end-to-end auth smoke tests (register/login/logout/session/password reset) against the production project.
+- Do not enable real payments/live email until approved.
+
+## Safety
+
+- No service-role keys, database passwords, or API secrets were exposed or printed in this session.
+- No production migrations, Edge Functions, production data, or real payments were executed or enabled.

@@ -33,3 +33,17 @@
 10. **Strict `PUBLIC`/`anon` RPC Privilege Revocation & Malaysia Billplz Adapter (High — Phase Six Blocker Resolution)** — `0005_rpc_privilege_hardening.sql`, `create-payment-checkout/index.ts`, `payment-webhook/index.ts`
     - Explicitly revoked PostgreSQL default `PUBLIC` and `anon` execute permissions across all 13 authenticated RPCs (`is_admin`, `is_org_manager`, `is_assigned_trainer`, `deactivate_own_account`, `invite_employee`, `signed_download_url`, `submit_quiz_attempt`, `report_lesson_watch`, `record_lesson_completion`, `issue_certificate`, `trainer_assigned_learners`, `create_order`, `record_sandbox_payment`) and stripped `PUBLIC`/`anon`/`authenticated` from `check_and_record_ai_usage`, `apply_payment_webhook`, `handle_new_user`, and `sync_email_verified`.
     - Implemented Billplz v3 hosted bill creation (`create-payment-checkout` Edge Function using server-only `BILLPLZ_API_KEY` and `BILLPLZ_COLLECTION_ID`, sandbox or live host toggle) and added Billplz form-encoded `x_signature` HMAC-SHA256 verification alongside raw JSON `x-signature` inside `payment-webhook`.
+
+---
+
+## Post-Production-Connection Verification (Live Client Bundle Secret Scan - 2026-12-02)
+
+- **Live bundle scanned**: `https://muraripothuru.github.io/MtAlchemy360/main.dart.js` (served by GitHub Pages for build `46812243763`, commit `b3c1103`).
+- **Scan pattern**: service-role key, `SUPABASE_SERVICE_ROLE`, `AI_API_KEY`, `PAYMENT_WEBHOOK_SECRET`, `RESEND_API_KEY`, `BILLPLZ_API_KEY`, `BILLPLZ_X_SIGNATURE`, database password, `postgres://` URI, and JWT prefix patterns.
+- **Result**: **PASS - 0 matches** in the deployed production bundle. No server-side secrets are exposed to the Flutter client.
+
+## Current Production Security Status
+
+- RLS: enabled on intended tables (pending migration application on live project).
+- Sensitive RPC `PUBLIC`/`anon` revocation: implemented in `0005_rpc_privilege_hardening.sql` (pending live application).
+- Production payment sandbox: `PAYMENT_SANDBOX=false` in GitHub Actions build defines (Billplz live activation still pending approval).
