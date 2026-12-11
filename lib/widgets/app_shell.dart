@@ -15,6 +15,7 @@ import '../utils/contact_links.dart';
 import 'app_logo.dart';
 import 'ai_assistant_sheet.dart';
 import 'common.dart';
+import 'live_updates.dart';
 
 /// Public site chrome: adaptive top navigation (AppBar + Drawer) and footer.
 class AppShell extends ConsumerStatefulWidget {
@@ -76,14 +77,16 @@ class _AppShellState extends ConsumerState<AppShell> {
         ),
       ),
       floatingActionButton: AiAssistantFab(currentRoute: widget.route),
-      body: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const BackendStatusBanner(),
-            widget.child,
-            if (widget.showFooter) const AppFooter(),
-          ],
+      body: RealtimeNotificationListener(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const BackendStatusBanner(),
+              widget.child,
+              if (widget.showFooter) const AppFooter(),
+            ],
+          ),
         ),
       ),
     );
@@ -147,6 +150,10 @@ class _TopBar extends StatelessWidget {
               _CartButton(onGo: onGo, count: cartCount),
               const SizedBox(width: 8),
               if (wide) ...[
+                if (profile != null) ...[
+                  const LiveStatusChip(compact: true),
+                  const NotificationBellButton(),
+                ],
                 const SizedBox(width: 4),
                 _AccountButton(
                     profile: profile, onGo: onGo, onSignOut: onSignOut),
@@ -399,6 +406,17 @@ class _MobileDrawer extends StatelessWidget {
             const SizedBox(height: 18),
             const Divider(),
             const SizedBox(height: 6),
+            if (signedIn)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    const LiveStatusChip(),
+                    const Spacer(),
+                    const NotificationBellButton(),
+                  ],
+                ),
+              ),
             for (var i = 0; i < Brand.navLabels.length; i++)
               ListTile(
                 selected:

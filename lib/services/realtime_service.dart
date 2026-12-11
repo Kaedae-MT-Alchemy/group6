@@ -55,6 +55,49 @@ final notificationsProvider =
     NotifierProvider<NotificationsNotifier, NotificationsState>(
         NotificationsNotifier.new);
 
+/// User-facing connection state of the live-updates layer.
+enum RealtimeConnection { disabled, connecting, live, reconnecting, offline }
+
+/// Collapses per-channel states into one state for the UI.
+///
+/// A single healthy channel means the app is live; otherwise the most
+/// actionable state (connecting/reconnecting) is surfaced before offline.
+RealtimeConnection aggregateRealtimeStatus(
+    Iterable<RealtimeConnection> states) {
+  final list = states.toList();
+  if (list.isEmpty) return RealtimeConnection.disabled;
+  if (list.contains(RealtimeConnection.live)) return RealtimeConnection.live;
+  if (list.contains(RealtimeConnection.connecting)) {
+    return RealtimeConnection.connecting;
+  }
+  if (list.contains(RealtimeConnection.reconnecting)) {
+    return RealtimeConnection.reconnecting;
+  }
+  return RealtimeConnection.offline;
+}
+
+/// Tracks live subscription health across all realtime channels.
+class RealtimeStatusNotifier extends Notifier<RealtimeConnection> {
+  final Map<String, RealtimeConnection> _channels = {};
+
+  @override
+  RealtimeConnection build() => RealtimeConnection.disabled;
+
+  void report(String channel, RealtimeConnection status) {
+    _channels[channel] = status;
+    state = aggregateRealtimeStatus(_channels.values);
+  }
+
+  void clear() {
+    _channels.clear();
+    state = RealtimeConnection.disabled;
+  }
+}
+
+final realtimeStatusProvider =
+    NotifierProvider<RealtimeStatusNotifier, RealtimeConnection>(
+        RealtimeStatusNotifier.new);
+
 /// Scoped Supabase Realtime subscriptions tied to the signed-in profile lifecycle.
 class RealtimeCoordinator {
   RealtimeCoordinator(this._ref);
@@ -65,11 +108,13 @@ class RealtimeCoordinator {
 
   void sync(UserProfile? profile) {
     if (!Backend.isConfigured || profile == null) {
+      _ref.read(realtimeStatusProvider.notifier).clear();
       dispose();
       return;
     }
     if (_boundUserId == profile.id && _channels.isNotEmpty) return;
 
+    _ref.read(realtimeStatusProvider.notifier).clear();
     dispose();
     _boundUserId = profile.id;
     final client = Backend.client;
@@ -112,8 +157,8 @@ class RealtimeCoordinator {
             value: profile.id,
           ),
           callback: (_) => _ref.read(notificationsProvider.notifier).refresh(),
-        )
-        .subscribe();
+        );
+    _subscribe(userChannel, 'user-${profile.id}');
     _channels.add(userChannel);
 
     // 2. Employer/trainer organisation-scoped roster & assignments.
@@ -146,8 +191,8 @@ class RealtimeCoordinator {
             ),
             callback: (_) =>
                 _ref.read(employerPortalProvider.notifier).refresh(),
-          )
-          .subscribe();
+          );
+      _subscribe(orgChannel, 'org-$orgId');
       _channels.add(orgChannel);
     }
 
@@ -160,10 +205,25 @@ class RealtimeCoordinator {
             schema: 'public',
             table: 'orders',
             callback: (_) => _ref.read(adminPortalProvider.notifier).refresh(),
-          )
-          .subscribe();
+          );
+      _subscribe(adminChannel, 'admin-${profile.id}');
       _channels.add(adminChannel);
     }
+  }
+
+  void _subscribe(RealtimeChannel channel, String name) {
+    _ref.read(realtimeStatusProvider.notifier)
+        .report(name, RealtimeConnection.connecting);
+    channel.subscribe((status, _) {
+      final next = switch (status) {
+        RealtimeSubscribeStatus.subscribed => RealtimeConnection.live,
+        RealtimeSubscribeStatus.channelError ||
+        RealtimeSubscribeStatus.timedOut =>
+          RealtimeConnection.reconnecting,
+        RealtimeSubscribeStatus.closed => RealtimeConnection.offline,
+      };
+      _ref.read(realtimeStatusProvider.notifier).report(name, next);
+    });
   }
 
   void dispose() {
