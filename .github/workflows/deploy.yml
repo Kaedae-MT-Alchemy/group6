@@ -42,11 +42,11 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
           CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL || 'hello@mtalchemy.my' }}
           APP_ENV: ${{ vars.APP_ENV || 'production' }}
-          CERTIFICATE_BASE_URL: ${{ vars.CERTIFICATE_BASE_URL || 'https://muraripothuru.github.io/MtAlchemy360/#/certificate' }}
+          CERTIFICATE_BASE_URL: ${{ vars.CERTIFICATE_BASE_URL || 'https://kaedae-mt-alchemy.github.io/group6/#/certificate' }}
           PAYMENT_PROVIDER: ${{ vars.PAYMENT_PROVIDER || 'billplz' }}
           PAYMENT_SANDBOX: ${{ vars.PAYMENT_SANDBOX || 'false' }}
         run: >
-          flutter build web --release --base-href "/MtAlchemy360/"
+          flutter build web --release --base-href "/group6/"
           --dart-define=APP_ENV="$APP_ENV"
           --dart-define=SUPABASE_URL="$SUPABASE_URL"
           --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"

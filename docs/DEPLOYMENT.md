@@ -80,8 +80,8 @@
 ## 2. Flutter Web (GitHub Pages)
 
 - Workflow: `.github/workflows/deploy.yml`
-- Live URL: `https://muraripothuru.github.io/MtAlchemy360/`
-- Required build flag for subpath hosting: `--base-href "/MtAlchemy360/"`
+- Live URL: `https://kaedae-mt-alchemy.github.io/group6/`
+- Required build flag for subpath hosting: `--base-href "/group6/"`
 - Configure GitHub Actions repository variables/secrets (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `APP_ENV=production`, `PAYMENT_SANDBOX=false`) before expecting live auth/database/payment operations on the deployed web build.
 
 ## 3. Android Release Build

@@ -35,7 +35,7 @@ Templates are provided in `config/` and `.env.example` (real `config/*.json` fil
 flutter run -d chrome --dart-define-from-file=config/dev.json
 
 # Production Web build (GitHub Pages subpath)
-flutter build web --base-href "/MtAlchemy360/" --dart-define-from-file=config/prod.json
+flutter build web --base-href "/group6/" --dart-define-from-file=config/prod.json
 
 # Production Android APK / App Bundle
 flutter build apk --release --dart-define-from-file=config/prod.json

@@ -61,6 +61,9 @@ app.*.map.json
 
 .last_build_id
 
+# Supabase CLI local state
+supabase/.temp/
+
 # Local environment & secret configuration (never commit real credentials)
 .env
 .env.*

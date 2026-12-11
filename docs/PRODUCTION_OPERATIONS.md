@@ -13,7 +13,7 @@
   - `PAYMENT_PROVIDER=billplz` (only after merchant onboarding and checkout adapter verification).
   - `CONTACT_EMAIL` set to verified production address; `CERTIFICATE_BASE_URL` set to production verification URL.
 - **Auth Redirect URLs (Supabase Auth → URL Configuration)**:
-  - Web: `https://muraripothuru.github.io/MtAlchemy360/`
+  - Web: `https://kaedae-mt-alchemy.github.io/group6/`
   - Android deep link: `my.mtalchemy://login-callback`
 - **Secret Boundary Verification**:
   - Client builds (`build/web`, `.apk`, `.aab`) contain **zero** `SUPABASE_SERVICE_ROLE_KEY`, `AI_API_KEY`, `PAYMENT_WEBHOOK_SECRET`, `RESEND_API_KEY`, or keystore passwords.

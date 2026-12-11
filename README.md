@@ -2,8 +2,8 @@
 
 Corporate people-development, training, upskilling, LMS, commerce, and coaching platform built with **Flutter**, **Riverpod**, **Supabase** (PostgreSQL + Auth + RLS + Storage + Realtime), and **Supabase Edge Functions**.
 
-- **GitHub Repository**: https://github.com/Muraripothuru/MtAlchemy360
-- **Published Web App (GitHub Pages)**: https://muraripothuru.github.io/MtAlchemy360/
+- **GitHub Repository**: https://github.com/Kaedae-MT-Alchemy/group6
+- **Published Web App (GitHub Pages)**: https://kaedae-mt-alchemy.github.io/group6/
 
 ---
 
@@ -41,7 +41,7 @@ flutter run -d chrome --dart-define-from-file=config/dev.json
 ```bash
 flutter analyze
 flutter test
-flutter build web --release --base-href "/MtAlchemy360/"
+flutter build web --release --base-href "/group6/"
 flutter build apk --release
 ```
 
@@ -51,5 +51,5 @@ Latest verified local baseline: **51/51** tests passing (`flutter test`), **0** 
 
 ## Deployment & Remaining Backend Requirements
 
-- **Web Hosting**: Pushing to `main` runs `.github/workflows/deploy.yml` and deploys `build/web` to GitHub Pages (`https://muraripothuru.github.io/MtAlchemy360/`).
+- **Web Hosting**: Pushing to `main` runs `.github/workflows/deploy.yml` and deploys `build/web` to GitHub Pages (`https://kaedae-mt-alchemy.github.io/group6/`).
 - **Staging & Live Supabase Backend**: Detailed steps live in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/ENVIRONMENT_SETUP.md](docs/ENVIRONMENT_SETUP.md), and [docs/PRODUCTION_OPERATIONS.md](docs/PRODUCTION_OPERATIONS.md). Live staging DB migration (`0001`–`0005`), Edge Function secret provisioning (`SUPABASE_SERVICE_ROLE_KEY`, `AI_API_KEY`, `BILLPLZ_*`, `RESEND_API_KEY`), private Storage media upload, and live Billplz/Resend end-to-end validation remain pending external credentials and approval.

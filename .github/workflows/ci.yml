@@ -21,4 +21,4 @@ jobs:
       - name: Run tests
         run: flutter test
       - name: Verify web build
-        run: flutter build web --base-href "/MtAlchemy360/"
+        run: flutter build web --base-href "/group6/"
